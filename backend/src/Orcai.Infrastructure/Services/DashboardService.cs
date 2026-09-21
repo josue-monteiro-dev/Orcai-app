@@ -1,0 +1,32 @@
+using Microsoft.EntityFrameworkCore;
+using Orcai.Application;
+using Orcai.Domain;
+namespace Orcai.Infrastructure.Services;
+
+public sealed class DashboardService(IApplicationDbContext db, INotificationContext notifications) : ServiceBase(notifications), IDashboardService
+{
+    public Task<ServiceResult> Summary(CancellationToken ct) => Execute(async () =>
+        {
+            var today = BusinessDate.Today; var start = new DateOnly(today.Year, today.Month, 1);
+            var end = start.AddMonths(1);
+            var quotes = await db.Quotes.AsNoTracking().Where(x => x.IssueDate >= start && x.IssueDate < end).ToListAsync(ct);
+            var charges = await db.Charges.AsNoTracking().ToListAsync(ct);
+            var recent = await db.Quotes.AsNoTracking().Join(db.Customers, q => q.CustomerId, c => c.Id, (q, c) => new { Quote = q, CustomerName = c.Name }).OrderByDescending(x => x.Quote.CreatedAt).Take(5).ToListAsync(ct);
+            var approved = quotes.Where(x => x.Status == QuoteStatus.Approved).ToArray();
+            var received = charges.Where(x => x.Status == ChargeStatus.Paid && x.PaidAt.HasValue && DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(x.PaidAt.Value, "America/Sao_Paulo")) >= start && DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(x.PaidAt.Value, "America/Sao_Paulo")) < end).Sum(x => x.Amount);
+            return Ok(new
+            {
+                Month = start,
+                TotalQuoted = quotes.Sum(x => x.Total),
+                ApprovedAmount = approved.Sum(x => x.Total),
+                PendingAmount = quotes.Where(x => QuoteRules.Status(x, today) is QuoteStatus.Sent or QuoteStatus.Viewed).Sum(x => x.Total),
+                ReceivedAmount = received,
+                NumberOfQuotes = quotes.Count,
+                ApprovalRate = quotes.Count == 0 ? 0 : decimal.Round(100m * approved.Length / quotes.Count, 1),
+                PendingCharges = charges.Where(x => x.Status is ChargeStatus.Pending or ChargeStatus.Overdue).OrderBy(x => x.DueDate).Take(5).Select(x => new { x.Id, x.QuoteId, x.Amount, x.DueDate, Status = ChargeService.Status(x) }),
+                RecentQuotes = recent.Select(x => new { x.Quote.Id, x.Quote.Number, x.CustomerName, x.Quote.Total, Status = QuoteRules.Status(x.Quote, today) })
+
+            });
+        });
+
+}

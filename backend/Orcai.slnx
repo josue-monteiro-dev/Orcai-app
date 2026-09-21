@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Orcai.Api/Orcai.Api.csproj" />
+    <Project Path="src/Orcai.Application/Orcai.Application.csproj" />
+    <Project Path="src/Orcai.Domain/Orcai.Domain.csproj" />
+    <Project Path="src/Orcai.Infrastructure/Orcai.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Orcai.Tests/Orcai.Tests.csproj" />
+  </Folder>
+</Solution>
