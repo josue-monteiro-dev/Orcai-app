@@ -4,6 +4,7 @@ namespace Orcai.Application;
 
 public record QuoteItemRequest(Guid? ProductServiceId, string Description, decimal Quantity, decimal UnitPrice, decimal Discount);
 public record QuoteRequest(Guid CustomerId, DateOnly ExpirationDate, decimal Discount, string? Notes, List<QuoteItemRequest> Items);
+public record QuoteRenewRequest(DateOnly ExpirationDate);
 public record ChargeRequest(Guid QuoteId, DateOnly DueDate);
 public record PaymentRequest(PaymentMethod PaymentMethod);
 public sealed class QuoteValidator : AbstractValidator<QuoteRequest>

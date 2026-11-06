@@ -15,6 +15,17 @@ services:
       interval: 5s
       timeout: 5s
       retries: 15
+  redis:
+    image: redis:8-alpine
+    # Only a cache: nothing is written to disk and old entries make room for new ones.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   migrate:
     build:
       context: ./backend
@@ -24,6 +35,18 @@ services:
       ConnectionStrings__Database: Host=postgres;Database=${POSTGRES_DB:-orcai};Username=${POSTGRES_USER:-orcai};Password=${POSTGRES_PASSWORD}
       Jwt__Key: ${JWT_KEY:?Run scripts/setup.ps1 first}
       Frontend__Origin: http://localhost:8080
+      Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      Email__Host: ${EMAIL_HOST:-}
+      Email__Port: ${EMAIL_PORT:-587}
+      Email__From: ${EMAIL_FROM:-}
+      Email__UserName: ${EMAIL_USERNAME:-}
+      Email__Password: ${EMAIL_PASSWORD:-}
+      Redis__ConnectionString: redis:6379
+      Proxy__SharedSecret: ${API_PROXY_SECRET:?Run scripts/setup.ps1 first}
+      OpenAI__ApiKey: ${OPENAI_API_KEY:-}
+      WhatsApp__AppSecret: ${WHATSAPP_APP_SECRET:-}
+      WhatsApp__WebhookVerifyToken: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
+      WhatsApp__TokenEncryptionKey: ${WHATSAPP_TOKEN_ENCRYPTION_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -40,9 +63,15 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
   frontend:
     build:
       context: ./frontend
+      args:
+        GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    environment:
+      API_PROXY_SECRET: ${API_PROXY_SECRET:?Run scripts/setup.ps1 first}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

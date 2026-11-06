@@ -1,4 +1,9 @@
-export type Session = { accessToken: string; expiresAt: string; name: string };
+export type Session = {
+  accessToken: string;
+  expiresAt: string;
+  name: string;
+  isAdmin?: boolean;
+};
 export type Business = {
   id: string;
   name: string;
@@ -16,11 +21,28 @@ export function getSession() {
 export function setSession(value: Session | null) {
   session = value;
 }
+export async function refreshSession(): Promise<Session | null> {
+  try {
+    const response = await fetch("/api/auth/refresh", {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!response.ok) return null;
+    const refreshed = (await response.json()) as Session;
+    setSession(refreshed);
+    return refreshed;
+  } catch {
+    return null;
+  }
+}
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Fields the API rejected, such as "totpCode". */
+  fields: string[];
+  constructor(message: string, status: number, fields: string[] = []) {
     super(message);
     this.status = status;
+    this.fields = fields;
   }
 }
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
@@ -28,6 +50,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   try {
     response = await fetch("/api" + path, {
       ...options,
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
         ...(session ? { Authorization: "Bearer " + session.accessToken } : {}),
@@ -56,8 +79,11 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
           ? "E-mail ou senha inválidos."
           : response.status === 429
             ? "Muitas tentativas. Aguarde um minuto."
-            : "Não foi possível concluir. Tente novamente."),
+            : response.status >= 502 && response.status <= 504
+              ? "O serviço está indisponível no momento. Tente novamente em instantes."
+              : "Não foi possível concluir. Tente novamente."),
       response.status,
+      body.errors ? Object.keys(body.errors) : [],
     );
   }
   if (response.status === 204) return undefined as T;

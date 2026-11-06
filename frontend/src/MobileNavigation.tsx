@@ -2,6 +2,7 @@ import { useState } from "react";
 import { NavLink } from "react-router-dom";
 import { Button, Drawer, Stack, Typography } from "@mui/material";
 import { MenuOutlined, Logout } from "@mui/icons-material";
+import { getSession } from "./api";
 export default function MobileNavigation({ logout }: { logout: () => void }) {
   const [open, setOpen] = useState(false);
   return (
@@ -28,9 +29,16 @@ export default function MobileNavigation({ logout }: { logout: () => void }) {
         <Stack spacing={1} sx={{ p: 3, pb: 5 }}>
           <Typography variant="h6">Seu espaço de trabalho</Typography>
           {[
+            ["/app/crm", "CRM"],
+            ["/app/conversations", "Conversas"],
+            ["/app/agenda", "Agenda"],
+            ["/app/notifications", "Notificações"],
             ["/app/customers", "Clientes"],
             ["/app/products", "Produtos/Serviços"],
+            ["/app/plan", "Plano e IA"],
+            ["/app/preferences", "Preferências"],
             ["/app/settings", "Empresa"],
+            ...(getSession()?.isAdmin ? [["/app/admin", "Administração"]] : []),
           ].map(([path, label]) => (
             <Button
               key={path}

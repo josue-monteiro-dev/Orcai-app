@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using PdfSharp.Drawing;
-namespace Orcai.Api;
+namespace Orcai.Api.Utils;
 
 public static class SafeLogo
 {

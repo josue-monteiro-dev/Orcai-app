@@ -1,3 +1,4 @@
+using Orcai.Api.Utils;
 using Orcai.Application;
 using Orcai.Domain;
 namespace Orcai.Api;
@@ -13,6 +14,8 @@ public static class QuoteEndpoints
         group.MapPut("/{id:guid}", async (Guid id, QuoteRequest r, IQuoteService service, INotificationContext notifications, CancellationToken ct) => (await service.Update(id, r, ct)).ToHttpResult(notifications));
         group.MapDelete("/{id:guid}", async (Guid id, IQuoteService service, INotificationContext notifications, CancellationToken ct) => (await service.Delete(id, ct)).ToHttpResult(notifications));
         group.MapPost("/{id:guid}/send", async (Guid id, IQuoteService service, INotificationContext notifications, CancellationToken ct) => (await service.Send(id, ct)).ToHttpResult(notifications));
+        group.MapPost("/{id:guid}/renew", async (Guid id, QuoteRenewRequest r, IQuoteService service, INotificationContext notifications, CancellationToken ct) => (await service.Renew(id, r, ct)).ToHttpResult(notifications));
+        group.MapPost("/{id:guid}/cancel", async (Guid id, IQuoteService service, INotificationContext notifications, CancellationToken ct) => (await service.Cancel(id, ct)).ToHttpResult(notifications));
         group.MapPost("/{id:guid}/duplicate", async (Guid id, IQuoteService service, INotificationContext notifications, CancellationToken ct) => (await service.Duplicate(id, ct)).ToHttpResult(notifications));
     }
 }

@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Orcai.Infrastructure;
 
-namespace Orcai.Api;
+namespace Orcai.Api.Utils;
 
 public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<OrcaiDbContext>
 {

@@ -4,6 +4,7 @@ using MigraDoc.DocumentObjectModel;
 using MigraDoc.Rendering;
 using PdfSharp.Fonts;
 using Orcai.Domain;
+using Orcai.Api.Utils;
 namespace Orcai.Api;
 
 public sealed class OrcaiFontResolver : IFontResolver
@@ -14,7 +15,7 @@ public sealed class OrcaiFontResolver : IFontResolver
 public static class QuotePdf
 {
     private static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly Dictionary<QuoteStatus, string> Labels = new() { { QuoteStatus.Draft, "Rascunho" }, { QuoteStatus.Sent, "Enviado" }, { QuoteStatus.Viewed, "Visualizado" }, { QuoteStatus.Approved, "Aprovado" }, { QuoteStatus.Rejected, "Recusado" }, { QuoteStatus.Expired, "Expirado" } };
+    private static readonly Dictionary<QuoteStatus, string> Labels = new() { { QuoteStatus.Draft, "Rascunho" }, { QuoteStatus.Sent, "Enviado" }, { QuoteStatus.Viewed, "Visualizado" }, { QuoteStatus.Approved, "Aprovado" }, { QuoteStatus.Rejected, "Recusado" }, { QuoteStatus.Expired, "Expirado" }, { QuoteStatus.Cancelled, "Cancelado" } };
     public static void MapQuotePdf(this WebApplication app)
     {
         app.MapGet("/api/quotes/{id:guid}/pdf", async (Guid id, IQuoteDocumentService service, INotificationContext notifications, CancellationToken ct) => (await service.Get(id, ct)).ToHttpResult(notifications)).RequireAuthorization();
@@ -39,7 +40,7 @@ public static class QuotePdf
         table.TopPadding = table.BottomPadding = Unit.FromPoint(7);
         var header = table.AddRow(); header.HeadingFormat = true; header.Shading.Color = Color.FromRgb(8, 38, 24); header.Format.Font.Color = Colors.White; header.Format.Font.Bold = true;
         var labels = new[] { "Descrição", "Qtd.", "Unitário", "Desconto", "Total" }; for (var i = 0; i < labels.Length; i++) header.Cells[i].AddParagraph(labels[i]);
-        foreach (var item in quote.Items.OrderBy(x => x.CreatedAt))
+        foreach (var item in quote.Items.OrderBy(x => x.Position))
         {
             // Split lengthy descriptions across rows, allowing pagination without a row taller than a page.
             var parts = SplitDescription(item.Description);

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Alert,
   Button,
@@ -16,8 +16,10 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { api, getSession } from "./api";
-import { money, dateLabel, statusLabel, quotePreview } from "./format";
+import { money, dateLabel, statusLabel, quotePreview, whatsAppUrl } from "./format";
 import type { Customer, Product } from "./Catalog";
+import QuoteAiMessage from "./QuoteAiMessage";
+import { useBusinessSettings } from "./planApi";
 
 export type QuoteLine = {
   productServiceId: string | null;
@@ -60,9 +62,9 @@ type QuoteInput = {
   notes: string;
   items: QuoteLine[];
 };
-function futureDate() {
+function futureDate(days = 7) {
   const d = new Date();
-  d.setDate(d.getDate() + 7);
+  d.setDate(d.getDate() + days);
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Sao_Paulo",
     year: "numeric",
@@ -118,7 +120,7 @@ export function QuoteList() {
           onChange={(e) => setStatus(e.target.value)}
         >
           <MenuItem value="">Todos</MenuItem>
-          {["Draft", "Sent", "Viewed", "Approved", "Rejected", "Expired"].map(
+          {["Draft", "Sent", "Viewed", "Approved", "Rejected", "Expired", "Cancelled"].map(
             (x) => (
               <MenuItem key={x} value={x}>
                 {statusLabel[x]}
@@ -197,7 +199,9 @@ export function QuoteList() {
 }
 function Editor({ quote }: { quote?: Quote }) {
   const navigate = useNavigate(),
-    cache = useQueryClient();
+    cache = useQueryClient(),
+    [searchParams] = useSearchParams(),
+    settings = useBusinessSettings();
   const customers = useQuery({
     queryKey: ["customers"],
     queryFn: () => api<Customer[]>("/customers"),
@@ -216,7 +220,7 @@ function Editor({ quote }: { quote?: Quote }) {
           items: quote.items,
         }
       : {
-          customerId: "",
+          customerId: searchParams.get("customerId") ?? "",
           expirationDate: futureDate(),
           discount: 0,
           notes: "",
@@ -235,6 +239,15 @@ function Editor({ quote }: { quote?: Quote }) {
     control: form.control,
     name: "items",
   });
+  // New quotes start from the business's preferences, unless the user already typed something.
+  const { data: defaults } = settings;
+  useEffect(() => {
+    if (quote || !defaults) return;
+    if (!form.getFieldState("expirationDate").isDirty)
+      form.setValue("expirationDate", futureDate(defaults.defaultQuoteValidityDays));
+    if (!form.getFieldState("notes").isDirty)
+      form.setValue("notes", defaults.defaultQuoteNotes ?? "");
+  }, [quote, defaults, form]);
   const values = useWatch({ control: form.control }) as QuoteInput;
   const [quickName, setQuickName] = useState(""),
     [quickOpen, setQuickOpen] = useState(false);
@@ -610,12 +623,17 @@ export function QuoteDetail() {
     refetchOnWindowFocus: true,
     refetchInterval: 15000,
   });
+  const settings = useBusinessSettings();
+  const [draftMessage, setDraftMessage] = useState<string | null>(null);
   const [share, setShare] = useState(false),
     [confirmDelete, setConfirmDelete] = useState(false),
     [copied, setCopied] = useState(false),
     [pdfError, setPdfError] = useState(""),
     [chargeOpen, setChargeOpen] = useState(false),
-    [dueDate, setDueDate] = useState(futureDate());
+    [dueDate, setDueDate] = useState(futureDate()),
+    [renewOpen, setRenewOpen] = useState(false),
+    [renewDate, setRenewDate] = useState(futureDate()),
+    [confirmCancel, setConfirmCancel] = useState(false);
   const action = useMutation({
     mutationFn: (name: string) =>
       api<Quote & { publicToken: string }>(
@@ -629,6 +647,20 @@ export function QuoteDetail() {
       if (name === "duplicate") navigate("/app/quotes/" + data.id + "/edit");
       if (name === "send") setShare(true);
       if (name === "delete") navigate("/app/quotes");
+      if (name === "cancel") setConfirmCancel(false);
+    },
+  });
+  const renew = useMutation({
+    mutationFn: () =>
+      api<Quote>("/quotes/" + id + "/renew", {
+        method: "POST",
+        body: JSON.stringify({ expirationDate: renewDate }),
+      }),
+    onSuccess: () => {
+      setRenewOpen(false);
+      void cache.invalidateQueries({ queryKey: ["quotes"] });
+      void cache.invalidateQueries({ queryKey: ["quote", id] });
+      void cache.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
   const charge = useMutation({
@@ -663,14 +695,15 @@ export function QuoteDetail() {
   if (q.isError) return <Alert severity="error">{q.error.message}</Alert>;
   const quote = q.data,
     url = window.location.origin + "/q/" + quote.publicToken;
-  const message =
-    "Olá, " +
-    quote.customerName +
-    "!\n\nPreparei seu orçamento no valor de " +
-    money(quote.total) +
-    ".\n\nVocê pode visualizar e aprovar aqui:\n" +
-    url +
-    "\n\nOrçaí";
+  const message = (
+    settings.data?.quoteMessageTemplate ??
+    "Olá, {cliente}!\n\nPreparei seu orçamento no valor de {valor}.\n\nVocê pode visualizar e aprovar aqui:\n{link}\n\n{empresa}"
+  )
+    .replaceAll("{cliente}", quote.customerName)
+    .replaceAll("{valor}", money(quote.total))
+    .replaceAll("{link}", url)
+    .replaceAll("{numero}", quote.number)
+    .replaceAll("{empresa}", quote.business?.name ?? "");
   const phone = quote.customer.whatsApp?.replace(/\D/g, "") ?? "";
   return (
     <Stack spacing={3}>
@@ -702,6 +735,14 @@ export function QuoteDetail() {
           </Button>
         )}
         <Button onClick={() => void download()}>Baixar PDF</Button>
+        {["Sent", "Viewed", "Expired"].includes(quote.status) && (
+          <Button onClick={() => setRenewOpen(true)}>Renovar validade</Button>
+        )}
+        {["Sent", "Viewed", "Expired"].includes(quote.status) && (
+          <Button color="error" onClick={() => setConfirmCancel(true)}>
+            Cancelar orçamento
+          </Button>
+        )}
         {quote.status === "Approved" && (
           <Button
             variant="contained"
@@ -757,6 +798,11 @@ export function QuoteDetail() {
             sx={{ mt: 1 }}
           />
           {copied && <Alert severity="success">Link copiado.</Alert>}
+          <QuoteAiMessage
+            quoteId={quote.id}
+            value={draftMessage ?? message}
+            onChange={setDraftMessage}
+          />
         </DialogContent>
         <DialogActions>
           <Button
@@ -771,19 +817,53 @@ export function QuoteDetail() {
           </Button>
           <Button
             component="a"
-            href={
-              "https://wa.me/" +
-              (phone.length === 10 || phone.length === 11
-                ? "55" + phone
-                : phone) +
-              "?text=" +
-              encodeURIComponent(message)
-            }
+            href={whatsAppUrl(phone, draftMessage ?? message)}
             target="_blank"
             rel="noopener noreferrer"
             variant="contained"
           >
             Abrir WhatsApp
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={renewOpen} onClose={() => setRenewOpen(false)} fullWidth>
+        <DialogTitle>Renovar validade</DialogTitle>
+        <DialogContent>
+          <p>O link continua o mesmo e o cliente poderá responder até a nova data.</p>
+          <TextField
+            label="Nova validade"
+            type="date"
+            value={renewDate}
+            onChange={(e) => setRenewDate(e.target.value)}
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          {renew.isError && <Alert severity="error">{renew.error.message}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRenewOpen(false)}>Voltar</Button>
+          <Button
+            variant="contained"
+            onClick={() => renew.mutate()}
+            disabled={renew.isPending}
+          >
+            Confirmar renovação
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={confirmCancel} onClose={() => setConfirmCancel(false)}>
+        <DialogTitle>Cancelar este orçamento?</DialogTitle>
+        <DialogContent>
+          O cliente não poderá mais aprovar pelo link, e esta ação não pode ser
+          desfeita. Para enviar outra proposta, duplique o orçamento.
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmCancel(false)}>Voltar</Button>
+          <Button
+            color="error"
+            onClick={() => action.mutate("cancel")}
+            disabled={action.isPending}
+          >
+            Confirmar cancelamento
           </Button>
         </DialogActions>
       </Dialog>

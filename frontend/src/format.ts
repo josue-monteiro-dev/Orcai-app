@@ -14,6 +14,32 @@ export const statusLabel: Record<string, string> = {
   Overdue: "Vencido",
   Cancelled: "Cancelado",
 };
+export const dateTimeLabel = (date: string) =>
+  new Date(date).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+/** ISO date to the local value a datetime-local input expects. */
+export function toLocalInput(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16);
+}
+export const fromLocalInput = (value: string) =>
+  value ? new Date(value).toISOString() : null;
+/** Adds the Brazilian country code to local numbers with area code. */
+export function whatsAppUrl(number: string, text: string) {
+  const digits = number.replace(/\D/g, "");
+  const phone =
+    digits.length === 10 || digits.length === 11 ? "55" + digits : digits;
+  return "https://wa.me/" + phone + "?text=" + encodeURIComponent(text);
+}
 export const dateLabel = (date: string) =>
   new Date(date.slice(0, 10) + "T12:00:00").toLocaleDateString("pt-BR");
 

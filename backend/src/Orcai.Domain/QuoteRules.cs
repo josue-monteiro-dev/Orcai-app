@@ -30,13 +30,28 @@ public static class QuoteRules
     public static void Send(Quote quote, DateOnly today)
     {
         if (quote.Status is not (QuoteStatus.Draft or QuoteStatus.Sent or QuoteStatus.Viewed)) throw new BusinessRuleException("Este orçamento não pode ser enviado.");
-        if (quote.ExpirationDate < today) throw new BusinessRuleException("Atualize a validade antes de enviar.");
+        if (quote.ExpirationDate < today) throw new BusinessRuleException(quote.Status == QuoteStatus.Draft ? "Atualize a validade antes de enviar." : "Renove a validade antes de enviar novamente.");
         if (quote.Status == QuoteStatus.Draft) quote.Status = QuoteStatus.Sent;
+        quote.UpdatedAt = DateTime.UtcNow;
+    }
+    /// <summary>Extends a quote already with the customer, expired or not. The link and the content stay the same.</summary>
+    public static void Renew(Quote quote, DateOnly expiration, DateOnly today)
+    {
+        if (quote.Status is not (QuoteStatus.Sent or QuoteStatus.Viewed)) throw new BusinessRuleException("Só é possível renovar orçamentos enviados e ainda sem resposta.");
+        if (expiration < today || expiration > today.AddYears(5)) throw new BusinessRuleException("Informe uma validade entre hoje e os próximos cinco anos.");
+        quote.ExpirationDate = expiration;
+        quote.UpdatedAt = DateTime.UtcNow;
+    }
+    /// <summary>Takes back a quote the customer has not answered, so a wrong price can no longer be approved.</summary>
+    public static void Cancel(Quote quote)
+    {
+        if (quote.Status is not (QuoteStatus.Sent or QuoteStatus.Viewed)) throw new BusinessRuleException("Só é possível cancelar orçamentos enviados e ainda sem resposta.");
+        quote.Status = QuoteStatus.Cancelled;
         quote.UpdatedAt = DateTime.UtcNow;
     }
     public static void Decide(Quote quote, bool approve, DateOnly today)
     {
-        if (Status(quote, today) is not (QuoteStatus.Sent or QuoteStatus.Viewed)) throw new BusinessRuleException("Este orçamento já foi respondido ou expirou.");
+        if (Status(quote, today) is not (QuoteStatus.Sent or QuoteStatus.Viewed)) throw new BusinessRuleException("Este orçamento já foi respondido, expirou ou foi cancelado.");
         quote.Status = approve ? QuoteStatus.Approved : QuoteStatus.Rejected;
         quote.RespondedAt = quote.UpdatedAt = DateTime.UtcNow;
     }

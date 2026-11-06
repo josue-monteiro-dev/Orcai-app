@@ -4,7 +4,7 @@ using Orcai.Application;
 using Orcai.Domain;
 namespace Orcai.Infrastructure.Services;
 
-public sealed class PublicQuoteService(IApplicationDbContext db, ICurrentTenant tenant, INotificationContext notifications) : ServiceBase(notifications), IPublicQuoteService
+public sealed class PublicQuoteService(IApplicationDbContext db, ICurrentTenant tenant, INotificationContext notifications, QuoteActivity activity, IQuoteDocumentRenderer renderer) : ServiceBase(notifications), IPublicQuoteService
 {
     public Task<ServiceResult> Get(string token, CancellationToken ct) => Execute(async () =>
         {
@@ -14,6 +14,7 @@ public sealed class PublicQuoteService(IApplicationDbContext db, ICurrentTenant 
             if (quote.Status == QuoteStatus.Sent && QuoteRules.Status(quote, BusinessDate.Today) != QuoteStatus.Expired)
             {
                 quote.Status = QuoteStatus.Viewed; quote.UpdatedAt = DateTime.UtcNow;
+                await activity.OnViewed(quote, ct);
                 try { await db.SaveChangesAsync(ct); }
                 catch (DbUpdateConcurrencyException) { db.ClearTracking(); quote = (await Find(token, db, tenant, ct))!; }
             }
@@ -26,10 +27,23 @@ public sealed class PublicQuoteService(IApplicationDbContext db, ICurrentTenant 
     public Task<ServiceResult> RejectQuote(string token, CancellationToken ct) => Execute(async () =>
         { return await Decide(token, false, db, tenant, ct); });
 
+    /// <summary>Whoever holds the link sees what the public page shows: the customer's contact data stays out of the file too.</summary>
+    public Task<ServiceResult> Document(string token, CancellationToken ct) => Execute(async () =>
+        {
+            var quote = await Find(token, db, tenant, ct);
+            if (quote == null) return NotFound();
+            var customer = await db.Customers.AsNoTracking().Where(x => x.Id == quote.CustomerId).Select(x => x.Name).SingleAsync(ct);
+            var business = await db.Businesses.AsNoTracking().SingleAsync(ct);
+            var content = await renderer.Render(quote, business, new Customer { Name = customer }, ct);
+            return Ok(new DocumentResponse(content, "application/pdf", quote.Number + ".pdf"));
+        });
+
     private async Task<ServiceResult> Decide(string token, bool approve, IApplicationDbContext db, ICurrentTenant tenant, CancellationToken ct)
     {
         var q = await Find(token, db, tenant, ct); if (q == null) return NotFound();
-        QuoteRules.Decide(q, approve, BusinessDate.Today); await db.SaveChangesAsync(ct);
+        QuoteRules.Decide(q, approve, BusinessDate.Today);
+        await activity.OnDecided(q, approve, ct);
+        await db.SaveChangesAsync(ct);
         return Ok(await PublicDetail(q, db, ct));
     }
     // Only this capability lookup bypasses tenant filters. No tenant ID is accepted from the caller.
@@ -60,7 +74,7 @@ public sealed class PublicQuoteService(IApplicationDbContext db, ICurrentTenant 
             q.Total,
             q.Notes,
             q.RespondedAt,
-            Items = q.Items.OrderBy(x => x.CreatedAt).Select(x => new { x.Description, x.Quantity, x.UnitPrice, x.Discount, x.Total })
+            Items = q.Items.OrderBy(x => x.Position).Select(x => new { x.Description, x.Quantity, x.UnitPrice, x.Discount, x.Total })
         };
     }
 }

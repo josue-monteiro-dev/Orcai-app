@@ -18,5 +18,10 @@ Imgs/*
 !Imgs/.gitkeep
 .vscode/
 .idea/
+.copilot-azure/
 .DS_Store
 *.log
+# Logs baixados da Azure e SQL gerado à mão: podem conter dados pessoais.
+api-logs/
+*-logs*.zip
+admin-migration.sql

@@ -4,8 +4,14 @@ namespace Orcai.Application;
 
 public interface ICurrentTenant { Guid? BusinessId { get; set; } }
 public record RegisterRequest(string Name, string Email, string Password, string BusinessName);
-public record LoginRequest(string Email, string Password);
-public record AuthResponse(string AccessToken, DateTime ExpiresAt, string Name);
+public record LoginRequest(string Email, string Password, string? TotpCode = null);
+public record UserAccess(bool Blocked, Guid? BusinessId);
+public record GoogleSignInRequest(string Credential);
+public record GoogleSignUpRequest(string Credential, string BusinessName);
+public record GoogleIdentity(string Subject, string Email, string? Name);
+public interface IGoogleTokenValidator { Task<GoogleIdentity?> Validate(string credential, CancellationToken ct); }
+public record AuthResponse(string AccessToken, DateTime ExpiresAt, string Name, bool IsAdmin = false);
+public record AuthSession(AuthResponse Response, string RefreshToken);
 public record BusinessResponse(Guid Id, string Name, string? Document, string? Email, string? Phone, string? WhatsApp, string? LogoUrl, string? Address);
 public record UpdateBusinessRequest(string Name, string? Document, string? Email, string? Phone, string? WhatsApp, string? LogoUrl, string? Address);
 public sealed class RegisterValidator : AbstractValidator<RegisterRequest>

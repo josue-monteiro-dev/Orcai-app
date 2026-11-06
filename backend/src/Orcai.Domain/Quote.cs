@@ -1,6 +1,6 @@
 namespace Orcai.Domain;
 
-public enum QuoteStatus { Draft, Sent, Viewed, Approved, Rejected, Expired }
+public enum QuoteStatus { Draft, Sent, Viewed, Approved, Rejected, Expired, Cancelled }
 
 public sealed class Quote : TenantEntity
 {

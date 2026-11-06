@@ -13,6 +13,10 @@ SaaS de orçamentos para autônomos, prestadores de serviços e pequenas empresa
 - PDF com identidade da empresa, valores e paginação.
 - Cobrança de orçamento aprovado, vencimento e baixa manual.
 - Dashboard com indicadores reais.
+- CRM: funil de oportunidades movido pelos orçamentos, próximas ações, alertas e reativação.
+- Agenda semanal com conflito de horário.
+- Conversas: histórico por cliente e envio assistido pelo WhatsApp.
+- Notificações no app: orçamento aberto/respondido, cobrança vencida, ação vencida e compromisso próximo.
 - Interface responsiva e navegação móvel.
 
 Stack: .NET 10, ASP.NET Core, EF Core, PostgreSQL, FluentValidation, JWT, xUnit, React, TypeScript, Vite, Material UI, Router, TanStack Query, Hook Form e Zod.
@@ -105,7 +109,7 @@ A suíte real verifica cadastro, catálogo, edição do orçamento, PDF, aprova�
 
 Veja [o plano e estado da implementação](docs/IMPLEMENTATION_PLAN.md) e [a especificação original](docs/SPECIFICATION.md).
 
-O token JWT dura 30 minutos e fica em memória: atualizar o navegador exige novo login. Recuperação de senha e verificação de e-mail ainda precisam ser implementadas antes da abertura a clientes.
+O token JWT dura 30 minutos e fica em memória. A sessão é renovada automaticamente por até 30 dias usando um refresh token rotativo em cookie HttpOnly, sem expor esse token ao JavaScript; o logout o revoga. Recuperação de senha e verificação de e-mail ainda precisam ser implementadas antes da abertura a clientes.
 
 Listas têm limite de 500 registros. Pix real, gateway de pagamento, assinatura eletrônica, WhatsApp API e planos de assinatura estão fora deste MVP.
 

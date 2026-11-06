@@ -5,7 +5,7 @@ using Orcai.Application;
 using Orcai.Domain;
 namespace Orcai.Infrastructure.Services;
 
-public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant, INotificationContext notifications, IValidator<QuoteRequest> quoteValidator) : ServiceBase(notifications), IQuoteService
+public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant, INotificationContext notifications, IValidator<QuoteRequest> quoteValidator, QuoteActivity activity, IConfigProvider config) : ServiceBase(notifications), IQuoteService
 {
     public Task<ServiceResult> List(string? search, Guid? customerId, QuoteStatus? status, DateOnly? from, DateOnly? to, CancellationToken ct) => Execute(async () =>
         {
@@ -65,16 +65,42 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
         {
             var q = await db.Quotes.SingleOrDefaultAsync(x => x.Id == id, ct);
             if (q == null) return NotFound();
-            QuoteRules.Send(q, BusinessDate.Today); await db.SaveChangesAsync(ct);
+            var firstSend = q.Status == QuoteStatus.Draft;
+            QuoteRules.Send(q, BusinessDate.Today);
+            if (firstSend) await activity.OnSent(q, ct);
+            await db.SaveChangesAsync(ct);
             return Ok(new { q.PublicToken, Status = QuoteRules.Status(q, BusinessDate.Today) });
+        });
+
+    public Task<ServiceResult> Renew(Guid id, QuoteRenewRequest r, CancellationToken ct) => Execute(async () =>
+        {
+            var q = await db.Quotes.Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (q == null) return NotFound();
+            QuoteRules.Renew(q, r.ExpirationDate, BusinessDate.Today);
+            activity.OnRenewed(q);
+            await db.SaveChangesAsync(ct);
+            return Ok(await Detail(q, db, ct));
+        });
+
+    public Task<ServiceResult> Cancel(Guid id, CancellationToken ct) => Execute(async () =>
+        {
+            var q = await db.Quotes.Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (q == null) return NotFound();
+            QuoteRules.Cancel(q);
+            await activity.OnCancelled(q, ct);
+            await db.SaveChangesAsync(ct);
+            return Ok(await Detail(q, db, ct));
         });
 
     public Task<ServiceResult> Duplicate(Guid id, CancellationToken ct) => Execute(async () =>
         {
             var q = await db.Quotes.AsNoTracking().Include(x => x.Items).SingleOrDefaultAsync(x => x.Id == id, ct);
             if (q == null) return NotFound();
-            var r = new QuoteRequest(q.CustomerId, BusinessDate.Today.AddDays(7), q.Discount, q.Notes,
-                q.Items.Select(x => new QuoteItemRequest(null, x.Description, x.Quantity, x.UnitPrice, x.Discount)).ToList());
+            // The copy keeps its link to the catalog, except for items no longer sold.
+            var linked = q.Items.Where(x => x.ProductServiceId != null).Select(x => x.ProductServiceId!.Value).Distinct().ToArray();
+            var active = (await db.Products.AsNoTracking().Where(x => linked.Contains(x.Id) && x.Active).Select(x => x.Id).ToListAsync(ct)).ToHashSet();
+            var r = new QuoteRequest(q.CustomerId, BusinessDate.Today.AddDays((await config.Business(ct)).DefaultQuoteValidityDays), q.Discount, q.Notes,
+                q.Items.OrderBy(x => x.Position).Select(x => new QuoteItemRequest(x.ProductServiceId is Guid product && active.Contains(product) ? product : null, x.Description, x.Quantity, x.UnitPrice, x.Discount)).ToList());
             return await Create(r, db, tenant, ct);
         });
 
@@ -90,10 +116,11 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
     private static void Apply(QuoteRequest r, Quote q)
     {
         q.CustomerId = r.CustomerId; q.ExpirationDate = r.ExpirationDate; q.Discount = r.Discount; q.Notes = r.Notes; q.UpdatedAt = DateTime.UtcNow;
-        q.Items = r.Items.Select(x => new QuoteItem
+        q.Items = r.Items.Select((x, position) => new QuoteItem
         {
             BusinessId = q.BusinessId,
             QuoteId = q.Id,
+            Position = position,
             ProductServiceId = x.ProductServiceId,
             Description = x.Description.Trim(),
             Quantity = x.Quantity,
@@ -138,7 +165,7 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
             q.Notes,
             q.PublicToken,
             q.RespondedAt,
-            Items = q.Items.OrderBy(x => x.CreatedAt).Select(x => new { x.Id, x.ProductServiceId, x.Description, x.Quantity, x.UnitPrice, x.Discount, x.Total })
+            Items = q.Items.OrderBy(x => x.Position).Select(x => new { x.Id, x.ProductServiceId, x.Description, x.Quantity, x.UnitPrice, x.Discount, x.Total })
         };
     }
 }

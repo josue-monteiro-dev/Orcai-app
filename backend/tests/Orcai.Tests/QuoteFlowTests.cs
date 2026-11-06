@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Orcai.Api.Utils;
 using Orcai.Application;
 using Orcai.Domain;
 using Orcai.Infrastructure;
@@ -121,7 +122,7 @@ public sealed class QuoteFlowTests
     [InlineData("::1")]
     [InlineData("::ffff:127.0.0.1")]
     [InlineData("fc00::1")]
-    public void LogosCannotConnectToPrivateNetworks(string address) => Assert.False(Orcai.Api.SafeLogo.IsPublic(IPAddress.Parse(address)));
+    public void LogosCannotConnectToPrivateNetworks(string address) => Assert.False(SafeLogo.IsPublic(IPAddress.Parse(address)));
     [Theory]
     [InlineData("1.0075", "10", "10.08")]
     [InlineData("2.675", "1", "2.68")]
@@ -136,9 +137,9 @@ public sealed class QuoteFlowTests
     public void ImageDimensionsAreCheckedBeforeDecoding()
     {
         byte[] png = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 100, 0, 0, 0, 100];
-        Assert.True(Orcai.Api.SafeLogo.HasSafeDimensions(png));
+        Assert.True(SafeLogo.HasSafeDimensions(png));
         png[16] = 127;
-        Assert.False(Orcai.Api.SafeLogo.HasSafeDimensions(png));
-        Assert.False(Orcai.Api.SafeLogo.HasSafeDimensions([1, 2, 3]));
+        Assert.False(SafeLogo.HasSafeDimensions(png));
+        Assert.False(SafeLogo.HasSafeDimensions([1, 2, 3]));
     }
 }

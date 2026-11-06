@@ -67,9 +67,20 @@ export default function PublicQuote() {
                 ? "Orçamento aprovado. A empresa recebeu sua resposta."
                 : q.data.status === "Rejected"
                   ? "Orçamento recusado. A empresa recebeu sua resposta."
-                  : "Este orçamento expirou. Peça uma nova proposta à empresa."}
+                  : q.data.status === "Cancelled"
+                    ? "Este orçamento foi cancelado pela empresa e não pode mais ser aprovado."
+                    : "Este orçamento expirou. Peça uma nova proposta à empresa."}
             </Alert>
           )}
+          <div className="public-actions">
+            <Button
+              component="a"
+              href={"/api/public/quotes/" + token + "/pdf"}
+              download
+            >
+              Baixar PDF
+            </Button>
+          </div>
           <p className="public-help">
             Você não precisa criar uma conta. Sua resposta será registrada neste
             orçamento.

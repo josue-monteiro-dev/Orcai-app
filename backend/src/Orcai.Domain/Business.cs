@@ -11,4 +11,5 @@ public sealed class Business : Entity
     public string? LogoUrl { get; set; }
     public string? Address { get; set; }
     public long NextQuoteNumber { get; set; } = 1;
+    public string PlanCode { get; set; } = Plan.DefaultCode;
 }
