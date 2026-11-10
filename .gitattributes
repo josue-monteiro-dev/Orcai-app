@@ -1,1 +1,4 @@
 *.sh text eol=lf
+# EF seed prompts are multi-line literals: the model snapshot was generated with CRLF, so every checkout
+# (including Linux CI) must keep CRLF or EF reports pending model changes.
+*.cs text eol=crlf
