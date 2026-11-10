@@ -32,6 +32,8 @@ build_images() {
 
 migrate() {
   step "Aplicando migrações"
+  # dotnet ef needs the restored projects; restore before opening the firewall to keep that window short.
+  (cd "$ROOT/backend" && dotnet restore src/Orcai.Api --nologo -v q)
   # The runner's address changes on every run: it is allowed only while migrating.
   local ip rule="github-${GITHUB_RUN_ID:-local}"
   ip=$(curl -fsS https://api.ipify.org)
