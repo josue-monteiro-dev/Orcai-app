@@ -15,6 +15,12 @@ public sealed class CatalogTests
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
         return auth;
     }
+    internal static async Task Login(HttpClient client, string name)
+    {
+        var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(name + "@example.com", "senha-segura-123456"));
+        response.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await response.Content.ReadFromJsonAsync<AuthResponse>())!.AccessToken);
+    }
     [Fact]
     public async Task OtherBusinessCannotReadUpdateOrDeleteCatalog()
     {

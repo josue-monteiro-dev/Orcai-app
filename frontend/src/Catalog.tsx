@@ -328,7 +328,7 @@ export default function Catalog({ kind }: { kind: "customers" | "products" }) {
         <DialogTitle>Excluir {deleting?.name}?</DialogTitle>
         <DialogContent>
           {customers
-            ? "Clientes vinculados a orçamentos não podem ser excluídos."
+            ? "Clientes vinculados a orçamentos não podem ser excluídos. Oportunidades, compromissos e conversas deste cliente serão excluídos junto."
             : "Itens usados em orçamentos serão desativados para preservar o histórico."}
           {remove.isError && (
             <Alert severity="error">{remove.error.message}</Alert>

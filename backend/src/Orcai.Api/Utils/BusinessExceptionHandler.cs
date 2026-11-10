@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Orcai.Domain;
-namespace Orcai.Api;
+namespace Orcai.Api.Utils;
 
 public sealed class BusinessExceptionHandler : IExceptionHandler
 {

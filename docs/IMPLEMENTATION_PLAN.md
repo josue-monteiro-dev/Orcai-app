@@ -64,25 +64,45 @@ Compartilhar marca a proposta como enviada e oferece link/cópia/deep link do Wh
 
 PDFsharp/MigraDoc gera o PDF. Noto Sans acompanha o projeto com licença OFL. Logos externos aceitam PNG/JPEG HTTPS, tamanho limitado e dimensões verificadas antes da decodificação. Rede privada, redirecionamentos e endereços especiais são bloqueados; logo indisponível não impede a emissão.
 
+### CRM, agenda, conversas e notificações
+
+Tarefas e adaptação a partir do ClinicOS IA: `docs/CRM_TASKS.md`.
+
+- Enviar um orçamento leva a oportunidade aberta do cliente para Proposta, ou cria uma; aprovação e recusa a fecham na mesma transação da resposta. Uma decisão manual já tomada não é sobrescrita.
+- Notificações são apenas no app. Eventos do link público são gravados na hora; vencimentos são gerados ao consultar, sem worker, e cada alerta dispara uma vez.
+- Conversas não têm integração com provedor: o WhatsApp abre por deep link e o envio é registrado ao clicar, mesmo que a pessoa desista no WhatsApp. Respostas são registradas à mão.
+- Reativação apenas lista clientes para revisão; nada é enviado.
+- Excluir um cliente sem orçamentos remove oportunidades, compromissos e conversas dele.
+
+### Planos, IA e WhatsApp
+
+Plano Essencial: a IA redige e a pessoa envia. Plano Agente: número próprio na Cloud API da Meta e agente de IA. Detalhes em `docs/CRM_TASKS.md`.
+
+- O texto da IA nunca define preço: orçamentos usam o catálogo, e um valor em R$ desconhecido bloqueia a mensagem ou passa o atendimento para uma pessoa.
+- Mensagens do cliente são tratadas como dados. O agente só tem duas ferramentas: criar orçamento do catálogo e chamar uma pessoa.
+- O webhook responde rápido e só grava; o `AgentWorker` responde depois, com lease por conversa. Sem chave da OpenAI, os recursos de IA ficam desligados.
+- Configuração: `OpenAI__ApiKey`, `WhatsApp__AppSecret`, `WhatsApp__WebhookVerifyToken` e `Security__TokenEncryptionKey` (32+ caracteres, não trocar depois de salvar tokens). Preços, limites, modelos, prompts e parâmetros ficam no banco.
+- `scripts/run-api-azure.ps1` roda a API local no banco da Azure com o agente desligado; `-Migrate` aplica as migrações.
+
 ### Limites atuais
 
-- Recuperação de senha, e-mail verificado e renovação de sessão ainda não implementados.
+- Recuperação de senha e e-mail verificado ainda não implementados. O access token dura 30 minutos e fica em memória; um refresh token rotativo, armazenado apenas em cookie HttpOnly, renova a sessão por até 30 dias e é revogado no logout.
 - Listas retornam até 500 registros; filtros ajudam a restringir resultados. Paginação completa é evolução posterior.
 - Os indicadores ainda carregam os registros pertinentes em memória; otimizar agregações conforme o volume real.
-- Bundle inicial do frontend ainda gera aviso de tamanho no Vite; separar rotas sob demanda no próximo polimento.
+- Bundle inicial do frontend ainda pode gerar aviso de tamanho no Vite; as telas de negócio já são carregadas sob demanda por rota.
 - Compose é para desenvolvimento local. Produção exige hospedagem/domínio, TLS, segredos, backup e configuração de proxy/origens/limites.
 - Links localhost funcionam nesta máquina; disponibilização para clientes externos depende de uma implantação.
 - Testes criam contas identificadas de QA em `orcai.test`; são dados sintéticos.
 
 ## Fora do MVP
 
-Pix real, gateway de pagamento, WhatsApp Business API, assinatura eletrônica, NFS-e, planos de assinatura, equipe, múltiplas empresas por usuário, aplicativo nativo e IA.
+Pix real, gateway de pagamento, WhatsApp Business API, e-mail/push de notificações, assinatura eletrônica, NFS-e, planos de assinatura, equipe, múltiplas empresas por usuário, aplicativo nativo e IA.
 
 ## Próximos passos após a validação
 
 1. Revisão do produto pelo usuário e ajustes de linguagem/identidade.
 2. Decidir hospedagem e domínio quando houver intenção de publicação.
-3. Antes da abertura a clientes: recuperação de senha, verificação de e-mail e sessão persistente com renovação segura.
+3. Antes da abertura a clientes: recuperação de senha e verificação de e-mail.
 
 ## Validação concluída em 19/09/2026
 

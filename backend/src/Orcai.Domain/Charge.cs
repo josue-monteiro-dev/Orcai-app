@@ -13,4 +13,9 @@ public sealed class Charge : TenantEntity
     public ChargeStatus Status { get; set; } = ChargeStatus.Pending;
     public PaymentMethod? PaymentMethod { get; set; }
     public DateTime? PaidAt { get; set; }
+    /// <summary>Online payment through the quote link (<see cref="QuotePayments"/>).</summary>
+    public string? ProviderCheckoutId { get; set; }
+    public string? CheckoutUrl { get; set; }
+    public DateTime? CheckoutCreatedAt { get; set; }
+    public string? ProviderPaymentId { get; set; }
 }

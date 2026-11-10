@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { Link, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
   Button,
   Chip,
   CircularProgress,
+  MenuItem,
   Paper,
   Stack,
   TextField,
@@ -13,32 +14,108 @@ import {
 } from "@mui/material";
 import {
   ArrowForward,
+  CalendarMonthOutlined,
   CheckCircleOutlined,
-  Logout,
-  SettingsOutlined,
+  Instagram,
+  MailOutlined,
+  NotificationsActiveOutlined,
+  PictureAsPdfOutlined,
   SpaceDashboardOutlined,
+  WhatsApp,
 } from "@mui/icons-material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { GoogleLogin } from "@react-oauth/google";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { api, getSession, setSession } from "./api";
+import { api, ApiError, getSession, refreshSession, setSession } from "./api";
 import type { Business, Session } from "./api";
-import Catalog from "./Catalog";
+import AuthHeroLayout from "./AuthHeroLayout";
+import Brand from "./Brand";
+import { LegalLinks, LegalPage } from "./Legal";
+import { ForgotPassword, ResetPassword } from "./PasswordReset";
+import { ThemeToggle } from "./theme";
 import MobileNavigation from "./MobileNavigation";
-import PublicQuote from "./PublicQuote";
-import { Collections, Dashboard } from "./Collections";
-import { QuoteList, QuoteEditor, QuoteDetail } from "./Quotes";
+import NotificationBell from "./NotificationBell";
+import { AccessBanner } from "./Billing";
+import BusinessLogo from "./BusinessLogo";
+import OnboardingGuide from "./OnboardingGuide";
+import ProfileMenu from "./ProfileMenu";
+import PaymentAccount from "./PaymentAccount";
+import { segments, storedReferral } from "./signup";
+import { money } from "./format";
+import type { PublicPlan } from "./planApi";
 
-function Brand() {
+const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+// Only used to show which account was connected; the API validates the token.
+function googleEmail(credential: string): string | null {
+  try {
+    const encoded = credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)).email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const Catalog = lazy(() => import("./Catalog"));
+const Crm = lazy(() => import("./Crm"));
+const Agenda = lazy(() => import("./Agenda"));
+const Conversations = lazy(() => import("./Conversations"));
+const Notifications = lazy(() => import("./Notifications"));
+const Plan = lazy(() => import("./Plan"));
+const Preferences = lazy(() => import("./Preferences"));
+const Admin = lazy(() => import("./Admin"));
+const PublicQuote = lazy(() => import("./PublicQuote"));
+const Collections = lazy(() =>
+  import("./Collections").then((module) => ({ default: module.Collections })),
+);
+const Dashboard = lazy(() =>
+  import("./Collections").then((module) => ({ default: module.Dashboard })),
+);
+const QuoteList = lazy(() =>
+  import("./Quotes").then((module) => ({ default: module.QuoteList })),
+);
+const QuoteEditor = lazy(() =>
+  import("./Quotes").then((module) => ({ default: module.QuoteEditor })),
+);
+const QuoteDetail = lazy(() =>
+  import("./Quotes").then((module) => ({ default: module.QuoteDetail })),
+);
+
+/** Prices come from the database. Without them the section stays out rather than showing a stale value. */
+function PublicPlans() {
+  const plans = useQuery({
+    queryKey: ["public-plans"],
+    queryFn: () => api<PublicPlan[]>("/public/plans"),
+  });
+  if (!plans.data?.length) return null;
   return (
-    <Link to="/" className="brand">
-      <img src="/brand/logo.png" alt="" />
-      <span>
-        Orça<span className="green">í</span>
-        <small>by JKLG Labs</small>
-      </span>
-    </Link>
+    <section className="pricing" aria-label="Planos">
+      {plans.data.map((plan) => (
+        <Paper key={plan.code} className="pricing-card" variant="outlined">
+          {plan.badge && <Chip size="small" color="primary" label={plan.badge} />}
+          <h3>{plan.name}</h3>
+          <strong>
+            {money(plan.monthlyPrice)}
+            <small>/mês</small>
+          </strong>
+          {plan.annualPrice && (
+            <span className="pricing-annual">
+              ou {money(plan.annualPrice)} no plano anual ({plan.annualDiscountPercent}% off)
+            </span>
+          )}
+          <p>{plan.description}</p>
+          <ul>
+            <li>{plan.monthlyAiMessages} mensagens com IA por mês</li>
+            {plan.includesAgent && (
+              <li>{plan.monthlyAgentConversations} conversas do agente por mês</li>
+            )}
+            {plan.includesAgent && <li>Sem cobrança da Meta</li>}
+          </ul>
+        </Paper>
+      ))}
+    </section>
   );
 }
 function Landing() {
@@ -46,9 +123,12 @@ function Landing() {
     <div className="landing">
       <header>
         <Brand />
-        <Button component={Link} to="/login" color="inherit">
-          Entrar <ArrowForward sx={{ ml: 1, fontSize: 18 }} />
-        </Button>
+        <div className="landing-actions">
+          <ThemeToggle />
+          <Button component={Link} to="/login" color="inherit">
+            Entrar <ArrowForward sx={{ ml: 1, fontSize: 18 }} />
+          </Button>
+        </div>
       </header>
       <main>
         <section className="hero">
@@ -67,8 +147,9 @@ function Landing() {
               <span className="green">Faz no Orçaí.</span>
             </h1>
             <p className="lead">
-              Crie orçamentos profissionais em minutos, envie pelo WhatsApp,
-              receba a aprovação do cliente e organize suas cobranças.
+              Crie orçamentos profissionais em minutos, envie pelo WhatsApp ou
+              em PDF, receba a aprovação do cliente, organize sua agenda de
+              atendimentos e suas cobranças.
             </p>
             <Button
               component={Link}
@@ -77,9 +158,11 @@ function Landing() {
               size="large"
               endIcon={<ArrowForward />}
             >
-              Comece agora
+              Teste grátis por 7 dias
             </Button>
             <p className="fine">
+              Sem cartão para começar.
+              <br />
               Simples para quem trabalha por conta própria.
               <br />
               Profissional para quem recebe.
@@ -132,6 +215,32 @@ function Landing() {
             </div>
           </div>
         </section>
+        <section className="features" aria-label="Recursos">
+          {[
+            {
+              icon: <PictureAsPdfOutlined />,
+              title: "Orçamento em PDF",
+              text: "Gere um PDF com a sua marca e envie para o cliente pelo WhatsApp, e-mail ou como preferir. O cliente também pode baixar pelo link.",
+            },
+            {
+              icon: <CalendarMonthOutlined />,
+              title: "Agenda de atendimentos",
+              text: "Marque visitas, serviços, reuniões e ligações vinculados ao cliente, com horário e local, tudo em um só lugar.",
+            },
+            {
+              icon: <NotificationsActiveOutlined />,
+              title: "Notificações",
+              text: "Seja avisado antes de cada atendimento, quando o cliente abrir ou aprovar o orçamento e quando uma cobrança vencer.",
+            },
+          ].map((f) => (
+            <Paper key={f.title} className="feature-card" variant="outlined">
+              <span className="feature-icon">{f.icon}</span>
+              <h3>{f.title}</h3>
+              <p>{f.text}</p>
+            </Paper>
+          ))}
+        </section>
+        <PublicPlans />
         <section className="steps" aria-label="Como funciona">
           {[
             ["01", "Crie.", "Seu serviço, com apresentação profissional."],
@@ -150,7 +259,42 @@ function Landing() {
       <footer>
         <Brand />
         <span>Crie. Envie. Aprove. Receba.</span>
-        <small>Orçaí · JKLG Labs</small>
+        <div className="footer-contacts">
+          <a
+            className="footer-social"
+            href="https://www.instagram.com/orcai.aplicativo/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Instagram fontSize="small" />
+            @orcai.aplicativo
+          </a>
+          <a
+            className="footer-social"
+            href="https://wa.me/5517991055302"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <WhatsApp fontSize="small" />
+            (17) 99105-5302
+          </a>
+          <a className="footer-social" href="mailto:contato@jklglabs.com">
+            <MailOutlined fontSize="small" />
+            contato@jklglabs.com
+          </a>
+        </div>
+        <LegalLinks />
+        <small>
+          Orçaí · By{" "}
+          <a
+            className="footer-social"
+            href="https://jklglabs.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            JKLG Labs
+          </a>
+        </small>
       </footer>
     </div>
   );
@@ -160,6 +304,7 @@ const authSchema = z.object({
   businessName: z.string(),
   email: z.email("Informe um e-mail válido."),
   password: z.string().min(1, "Informe sua senha.").max(128),
+  totpCode: z.string().max(16).optional(),
 });
 type AuthForm = z.infer<typeof authSchema>;
 function AuthPage({
@@ -170,26 +315,87 @@ function AuthPage({
   onSession: (session: Session) => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     register,
     handleSubmit,
     setError,
+    clearErrors,
+    getValues,
     formState: { errors },
   } = useForm<AuthForm>({
     resolver: zodResolver(authSchema),
-    defaultValues: { name: "", businessName: "", email: "", password: "" },
+    defaultValues: { name: "", businessName: "", email: "", password: "", totpCode: "" },
   });
+  const [codeRequired, setCodeRequired] = useState(false);
+  const [segment, setSegment] = useState("");
+  // Only sent when there is something to send, so a plain sign-up keeps its old body.
+  const signUpExtras = () => ({ segment: segment || undefined, referralCode: storedReferral() });
   const mutation = useMutation({
     mutationFn: (data: AuthForm) =>
       api<Session>(registerMode ? "/auth/register" : "/auth/login", {
         method: "POST",
-        body: JSON.stringify(data),
+        body: JSON.stringify(registerMode ? { ...data, ...signUpExtras() } : data),
       }),
     onSuccess: (session) => {
       onSession(session);
       navigate("/app");
     },
+    onError: (error) => {
+      if (error instanceof ApiError && error.fields.includes("totpCode")) setCodeRequired(true);
+    },
   });
+  // Sign-in hands an unregistered Google account over to sign-up, so nobody picks it twice.
+  const handedOverCredential = (location.state as { googleCredential?: string } | null)?.googleCredential ?? null;
+  const [googleCredential, setGoogleCredential] = useState<string | null>(handedOverCredential);
+  const [googleUnavailable, setGoogleUnavailable] = useState(false);
+  useEffect(() => {
+    // The token must not stay in the browser history.
+    if (handedOverCredential) navigate(location.pathname, { replace: true, state: null });
+  }, [handedOverCredential, location.pathname, navigate]);
+  const googleMutation = useMutation({
+    mutationFn: ({ credential, businessName }: { credential: string; businessName?: string }) =>
+      api<Session>(registerMode ? "/auth/google/signup" : "/auth/google/signin", {
+        method: "POST",
+        body: JSON.stringify(registerMode ? { credential, businessName, ...signUpExtras() } : { credential, businessName }),
+      }),
+    onSuccess: (session) => {
+      onSession(session);
+      navigate("/app");
+    },
+    onError: (error) => {
+      // An expired Google token cannot be retried; ask for the account again.
+      if (error instanceof ApiError && error.status === 401) setGoogleCredential(null);
+    },
+  });
+  const accountNotFound =
+    !registerMode && googleMutation.error instanceof ApiError && googleMutation.error.status === 404;
+  const googleError = googleUnavailable
+    ? "Não foi possível autenticar com o Google. Tente novamente."
+    : accountNotFound
+      ? "Esta conta Google ainda não tem cadastro. Crie sua conta para continuar."
+      : googleMutation.error instanceof ApiError && googleMutation.error.status === 401
+        ? "Não foi possível autenticar com o Google. Tente novamente."
+        : googleMutation.error?.message;
+  const receiveGoogleCredential = (credential?: string) => {
+    if (!credential) {
+      setGoogleUnavailable(true);
+      return;
+    }
+    setGoogleUnavailable(false);
+    if (registerMode) setGoogleCredential(credential);
+    else googleMutation.mutate({ credential });
+  };
+  const submitGoogle = (event: FormEvent) => {
+    event.preventDefault();
+    const businessName = getValues("businessName").trim();
+    if (!businessName) {
+      setError("businessName", { message: "Informe o nome da empresa." });
+      return;
+    }
+    clearErrors("businessName");
+    googleMutation.mutate({ credential: googleCredential!, businessName });
+  };
   const submit = (data: AuthForm) => {
     if (registerMode) {
       if (!data.name.trim()) {
@@ -208,9 +414,8 @@ function AuthPage({
     mutation.mutate(data);
   };
   return (
-    <div className="auth-page">
-      <Brand />
-      <Paper className="auth-card" variant="outlined">
+    <AuthHeroLayout>
+      <div className="auth-card">
         <Chip
           label="SEU NEGÓCIO, MAIS PROFISSIONAL"
           size="small"
@@ -223,17 +428,24 @@ function AuthPage({
             ? "Crie sua conta e dê o primeiro passo."
             : "Entre para cuidar do seu negócio."}
         </p>
-        <form onSubmit={handleSubmit(submit)} noValidate>
+        <form onSubmit={googleCredential ? submitGoogle : handleSubmit(submit)} noValidate>
           <Stack spacing={2.5}>
+            {googleCredential && (
+              <Alert severity="success">
+                Conta Google conectada{googleEmail(googleCredential) ? `: ${googleEmail(googleCredential)}` : ""}. Informe o nome da empresa para concluir.
+              </Alert>
+            )}
             {registerMode && (
               <>
-                <TextField
-                  label="Seu nome"
-                  autoComplete="name"
-                  {...register("name")}
-                  error={!!errors.name}
-                  helperText={errors.name?.message}
-                />
+                {!googleCredential && (
+                  <TextField
+                    label="Seu nome"
+                    autoComplete="name"
+                    {...register("name")}
+                    error={!!errors.name}
+                    helperText={errors.name?.message}
+                  />
+                )}
                 <TextField
                   label="Nome da empresa"
                   autoComplete="organization"
@@ -241,41 +453,107 @@ function AuthPage({
                   error={!!errors.businessName}
                   helperText={errors.businessName?.message}
                 />
+                <TextField
+                  select
+                  label="Área de atuação"
+                  value={segment}
+                  onChange={(e) => setSegment(e.target.value)}
+                  helperText={segment ? "Sua conta já começa com os serviços mais comuns da área, com preços para você ajustar." : "Opcional."}
+                >
+                  {segments.map(([value, label]) => (
+                    <MenuItem key={value} value={value}>
+                      {label}
+                    </MenuItem>
+                  ))}
+                </TextField>
               </>
             )}
-            <TextField
-              label="E-mail"
-              type="email"
-              autoComplete="email"
-              {...register("email")}
-              error={!!errors.email}
-              helperText={errors.email?.message}
-            />
-            <TextField
-              label="Senha"
-              type="password"
-              autoComplete={registerMode ? "new-password" : "current-password"}
-              {...register("password")}
-              error={!!errors.password}
-              helperText={
-                errors.password?.message ||
-                (registerMode ? "Pelo menos 12 caracteres." : undefined)
-              }
-            />
+            {!googleCredential && (
+              <>
+                <TextField
+                  label="E-mail"
+                  type="email"
+                  autoComplete="email"
+                  {...register("email")}
+                  error={!!errors.email}
+                  helperText={errors.email?.message}
+                />
+                <TextField
+                  label="Senha"
+                  type="password"
+                  autoComplete={registerMode ? "new-password" : "current-password"}
+                  {...register("password")}
+                  error={!!errors.password}
+                  helperText={
+                    errors.password?.message ||
+                    (registerMode ? "Pelo menos 12 caracteres." : undefined)
+                  }
+                />
+                {!registerMode && (
+                  <p className="auth-forgot">
+                    <Link to="/forgot-password">Esqueci minha senha</Link>
+                  </p>
+                )}
+                {codeRequired && (
+                  <TextField
+                    label="Código de verificação"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    helperText="Do seu aplicativo autenticador, ou um código de recuperação."
+                    {...register("totpCode")}
+                  />
+                )}
+              </>
+            )}
             {mutation.isError && (
               <Alert severity="error">{mutation.error.message}</Alert>
+            )}
+            {googleError && <Alert severity="error">{googleError}</Alert>}
+            {accountNotFound && (
+              <Button
+                component={Link}
+                to="/register"
+                state={{ googleCredential: googleMutation.variables?.credential }}
+                variant="outlined"
+              >
+                Criar conta com este Google
+              </Button>
             )}
             <Button
               type="submit"
               variant="contained"
-              disabled={mutation.isPending}
+              disabled={mutation.isPending || googleMutation.isPending}
             >
-              {mutation.isPending
+              {mutation.isPending || googleMutation.isPending
                 ? "Aguarde…"
                 : registerMode
                   ? "Criar minha conta"
                   : "Entrar"}
             </Button>
+            {googleCredential ? (
+              <Button type="button" onClick={() => setGoogleCredential(null)}>
+                Usar e-mail e senha
+              </Button>
+            ) : (
+              googleClientId && (
+                <>
+                  <div className="auth-divider">ou continue com</div>
+                  <div
+                    className="google-login-button"
+                    aria-label={registerMode ? "Cadastrar com Google" : "Entrar com Google"}
+                  >
+                    <GoogleLogin
+                      onSuccess={({ credential }) => receiveGoogleCredential(credential)}
+                      onError={() => setGoogleUnavailable(true)}
+                      theme="outline"
+                      size="large"
+                      width={320}
+                      text={registerMode ? "signup_with" : "signin_with"}
+                    />
+                  </div>
+                </>
+              )
+            )}
           </Stack>
         </form>
         <p className="auth-switch">
@@ -284,9 +562,8 @@ function AuthPage({
             {registerMode ? "Entrar" : "Comece agora"}
           </Link>
         </p>
-      </Paper>
-      <small>Crie. Envie. Aprove. Receba.</small>
-    </div>
+      </div>
+    </AuthHeroLayout>
   );
 }
 const businessSchema = z.object({
@@ -295,12 +572,6 @@ const businessSchema = z.object({
   email: z.union([z.literal(""), z.email("Informe um e-mail válido.")]),
   phone: z.string().max(30),
   whatsApp: z.string().max(30),
-  logoUrl: z
-    .string()
-    .refine(
-      (value) => !value || (/^https:\/\//.test(value) && URL.canParse(value)),
-      "Use uma URL HTTPS válida.",
-    ),
   address: z.string().max(500),
 });
 type BusinessForm = z.infer<typeof businessSchema>;
@@ -319,7 +590,6 @@ function SettingsForm({ business }: { business: Business }) {
       email: business.email ?? "",
       phone: business.phone ?? "",
       whatsApp: business.whatsApp ?? "",
-      logoUrl: business.logoUrl ?? "",
       address: business.address ?? "",
     },
   });
@@ -337,7 +607,6 @@ function SettingsForm({ business }: { business: Business }) {
     ["email", "E-mail comercial"],
     ["phone", "Telefone"],
     ["whatsApp", "WhatsApp"],
-    ["logoUrl", "URL do logo (HTTPS)"],
     ["address", "Endereço"],
   ];
   return (
@@ -350,6 +619,7 @@ function SettingsForm({ business }: { business: Business }) {
       </Typography>
       <form onSubmit={handleSubmit((data) => mutation.mutate(data))}>
         <Stack spacing={2.5}>
+          <BusinessLogo business={business} />
           {fields.map(([field, label]) => (
             <TextField
               key={field}
@@ -397,6 +667,15 @@ function Workspace({ logout }: { logout: () => void }) {
         <Button component={Link} to="/app/quotes">
           Orçamentos
         </Button>
+        <Button component={Link} to="/app/crm">
+          CRM
+        </Button>
+        <Button component={Link} to="/app/conversations">
+          Conversas
+        </Button>
+        <Button component={Link} to="/app/agenda">
+          Agenda
+        </Button>
         <Button component={Link} to="/app/customers">
           Clientes
         </Button>
@@ -406,27 +685,28 @@ function Workspace({ logout }: { logout: () => void }) {
         <Button component={Link} to="/app/products">
           Produtos/Serviços
         </Button>
-        <Button
-          component={Link}
-          to="/app/settings"
-          startIcon={<SettingsOutlined />}
-        >
-          Configurações
+        <Button component={Link} to="/app/plan">
+          Plano e IA
         </Button>
-        <Button
-          className="logout"
-          onClick={logout}
-          startIcon={<Logout />}
-          color="inherit"
-        >
-          Sair
+        <Button component={Link} to="/app/preferences">
+          Preferências
         </Button>
+        {getSession()?.isAdmin && (
+          <Button component={Link} to="/app/admin">
+            Administração
+          </Button>
+        )}
       </aside>
       <main className="workspace-main">
         <div className="workspace-header">
           <span>{business.data?.name ?? "Seu negócio"}</span>
-          <Chip label="Sua empresa" size="small" variant="outlined" />
+          <div className="workspace-header-actions">
+            <ThemeToggle />
+            <NotificationBell />
+            <ProfileMenu business={business.data} logout={logout} />
+          </div>
         </div>
+        <AccessBanner />
         {business.isPending ? (
           <Box role="status" aria-label="Carregando empresa" sx={{ p: 5 }}>
             <CircularProgress />
@@ -458,26 +738,55 @@ function Workspace({ logout }: { logout: () => void }) {
             />
             <Route
               path="settings"
-              element={<SettingsForm business={business.data} />}
+              element={
+                <Stack spacing={3}>
+                  <SettingsForm business={business.data} />
+                  <PaymentAccount business={business.data} />
+                </Stack>
+              }
             />
             <Route path="/" element={<Dashboard />} />
             <Route path="charges" element={<Collections />} />
+            <Route path="crm" element={<Crm />} />
+            <Route path="agenda" element={<Agenda />} />
+            <Route path="conversations" element={<Conversations />} />
+            <Route path="notifications" element={<Notifications />} />
+            <Route path="plan" element={<Plan />} />
+            <Route path="preferences" element={<Preferences />} />
+            {getSession()?.isAdmin && (
+              <Route path="admin" element={<Admin />} />
+            )}
             <Route path="*" element={<Navigate to="/app" replace />} />
           </Routes>
         )}
       </main>
       <MobileNavigation logout={logout} />
+      <OnboardingGuide />
     </div>
   );
 }
 export default function App() {
   const [session, updateSession] = useState<Session | null>(getSession());
+  const [authReady, setAuthReady] = useState(false);
+  const location = useLocation();
   const client = useQueryClient();
   function logout() {
+    void api<void>("/auth/logout", { method: "POST" });
     setSession(null);
     updateSession(null);
     client.clear();
   }
+  useEffect(() => {
+    let active = true;
+    void refreshSession().then((refreshed) => {
+      if (!active) return;
+      if (refreshed) updateSession(refreshed);
+      setAuthReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     const expire = () => {
       setSession(null);
@@ -486,10 +795,11 @@ export default function App() {
     };
     window.addEventListener("session-expired", expire);
     const timer = session
-      ? window.setTimeout(
-          expire,
-          Math.max(0, Date.parse(session.expiresAt) - Date.now()),
-        )
+      ? window.setTimeout(async () => {
+          const refreshed = await refreshSession();
+          if (refreshed) updateSession(refreshed);
+          else expire();
+        }, Math.max(0, Date.parse(session.expiresAt) - Date.now() - 60_000))
       : undefined;
     return () => {
       window.removeEventListener("session-expired", expire);
@@ -502,9 +812,26 @@ export default function App() {
     updateSession(value);
   };
   return (
-    <Routes>
+    <Suspense
+      fallback={
+        <Box role="status" aria-label="Carregando página" sx={{ p: 5 }}>
+          <CircularProgress />
+        </Box>
+      }
+    >
+      {!authReady && location.pathname.startsWith("/app") ? (
+        <Box role="status" aria-label="Verificando sessão" sx={{ p: 5 }}>
+          <CircularProgress />
+        </Box>
+      ) : (
+        <Routes>
       <Route path="/" element={<Landing />} />
+      <Route path="/inicio" element={<Landing />} />
       <Route path="/q/:token" element={<PublicQuote />} />
+      <Route path="/privacidade" element={<LegalPage code="privacy" />} />
+      <Route path="/termos" element={<LegalPage code="terms" />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route
         path="/login"
         element={
@@ -536,6 +863,8 @@ export default function App() {
         }
       />
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        </Routes>
+      )}
+    </Suspense>
   );
 }

@@ -374,3 +374,165 @@ test("long quotes paginate in the real PDF renderer", async ({ request }) => {
   await mkdir("../artifacts", { recursive: true });
   await writeFile("../artifacts/quote-multipage-qa.pdf", await pdf.body());
 });
+
+test("CRM journey: pipeline, quote automation, notifications, conversations and agenda", async ({
+  page,
+  browser,
+  context,
+}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/register");
+  await page
+    .getByRole("textbox", { name: "Seu nome", exact: true })
+    .fill("CRM QA");
+  await page
+    .getByRole("textbox", { name: "Nome da empresa" })
+    .fill("Empresa CRM QA");
+  await page
+    .getByRole("textbox", { name: "E-mail", exact: true })
+    .fill("crm-" + Date.now() + "@orcai.test");
+  await page
+    .getByLabel("Senha", { exact: true })
+    .fill("Validacao-" + crypto.randomUUID());
+  await page.getByRole("button", { name: "Criar minha conta" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Visão geral" }),
+  ).toBeVisible();
+  const nav = page.locator("aside");
+
+  // The customer comes first: opportunities always belong to one.
+  await nav.getByRole("link", { name: "Clientes", exact: true }).click();
+  await page.getByRole("button", { name: /Novo cliente/ }).click();
+  const customerDialog = page.locator("form").last();
+  await customerDialog.getByRole("textbox", { name: /^Nome/ }).fill("Ana Pereira");
+  await customerDialog.getByRole("textbox", { name: "WhatsApp" }).fill("(11) 99999-8888");
+  await page.getByRole("button", { name: /Salvar/ }).last().click();
+  await expect(page.getByRole("heading", { name: "Ana Pereira" })).toBeVisible();
+
+  // Pipeline: create and move by the stage selector.
+  await nav.getByRole("link", { name: "CRM", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "CRM", exact: true })).toBeVisible();
+  await expect(page.getByText(/Nenhuma oportunidade ainda/)).toBeVisible();
+  await page.getByRole("button", { name: "+ Nova oportunidade" }).click();
+  await page.getByRole("combobox", { name: "Cliente" }).click();
+  await page.getByRole("option", { name: "Ana Pereira" }).click();
+  await page.getByRole("textbox", { name: /O que o cliente procura/ }).fill("Reforma da cozinha");
+  await page.getByRole("spinbutton", { name: /Valor estimado/ }).fill("1000");
+  await page.getByRole("textbox", { name: "Próxima ação", exact: true }).fill("Ligar para Ana");
+  await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const column = (name: string) => page.getByRole("region", { name, exact: true });
+  await expect(column("Novo").getByText("Reforma da cozinha")).toBeVisible();
+  await page.getByRole("combobox", { name: /Etapa/ }).click();
+  await page.getByRole("option", { name: "Qualificado" }).click();
+  await expect(column("Qualificado").getByText("Reforma da cozinha")).toBeVisible();
+
+  // Tasks keep history.
+  await page.getByRole("tab", { name: "Tarefas" }).click();
+  await expect(page.getByRole("textbox", { name: "Próxima ação" })).toHaveValue("Ligar para Ana");
+  await page.getByRole("button", { name: "Concluir", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ligar para Ana" })).toBeVisible();
+
+  // Quote from the card: customer is preselected and the same lead follows the quote.
+  await page.getByRole("tab", { name: "Pipeline" }).click();
+  await page.getByRole("link", { name: "Orçar", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: /Cliente/ })).toContainText("Ana Pereira");
+  await page.getByRole("textbox", { name: /Descrição/ }).first().fill("Reforma completa");
+  await page.getByRole("spinbutton", { name: /Valor unitário|Preço unitário/ }).first().fill("1500");
+  await page.getByRole("button", { name: "Salvar e visualizar orçamento", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "ORC-000001", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Enviar / compartilhar", exact: true }).click();
+  const publicUrl = await page.getByRole("textbox", { name: "Link do orçamento" }).inputValue();
+  await page.keyboard.press("Escape");
+
+  await nav.getByRole("link", { name: "CRM", exact: true }).click();
+  await expect(column("Proposta").getByText("Reforma da cozinha")).toBeVisible();
+  await expect(column("Proposta").getByText("R$ 1.500,00")).toBeVisible();
+
+  // The customer approves through the public link, without an account.
+  const publicContext = await browser.newContext();
+  const customer = await publicContext.newPage();
+  await customer.goto(publicUrl);
+  await customer.getByRole("button", { name: "Aprovar orçamento", exact: true }).click();
+  await customer.getByRole("button", { name: "Confirmar aprovação", exact: true }).click();
+  await expect(customer.getByRole("alert")).toContainText("Orçamento aprovado.");
+  await publicContext.close();
+
+  await nav.getByRole("link", { name: "Início", exact: true }).click();
+  await nav.getByRole("link", { name: "CRM", exact: true }).click();
+  await expect(column("Ganho").getByText("Reforma da cozinha")).toBeVisible();
+  await page.screenshot({ path: "test-results/crm-pipeline-desktop.png", fullPage: true });
+
+  // Notifications: bell count and link back to the quote.
+  const bell = page.getByRole("link", { name: /Notificações/ });
+  await bell.click();
+  await expect(page.getByRole("heading", { name: "Orçamento aprovado" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Orçamento visualizado" })).toBeVisible();
+  await page.screenshot({ path: "test-results/crm-notifications-desktop.png", fullPage: true });
+  await page.getByRole("heading", { name: "Orçamento aprovado" }).click();
+  await expect(page.getByRole("heading", { name: "ORC-000001", level: 1 })).toBeVisible();
+  await expect(bell).toHaveAccessibleName(/1 não lidas/);
+
+  // Conversations: automatic events plus a logged reply; WhatsApp opens with the text and is logged.
+  await nav.getByRole("link", { name: "Conversas", exact: true }).click();
+  await page.getByRole("button", { name: /Ana Pereira/ }).click();
+  await expect(page.getByText(/Ana Pereira aprovou o orçamento/)).toBeVisible();
+  const popup = context.waitForEvent("page");
+  await page.getByRole("textbox", { name: "Mensagem" }).fill("Olá Ana, tudo certo?");
+  await page.getByRole("button", { name: "Abrir WhatsApp e registrar" }).click();
+  const whatsApp = await popup;
+  expect(whatsApp.url()).toContain("5511999998888");
+  await whatsApp.close();
+  await expect(page.locator(".bubble-outbound")).toContainText("Olá Ana, tudo certo?");
+  await page.getByRole("button", { name: "Resposta do cliente" }).click();
+  await page.getByRole("textbox", { name: "O que o cliente respondeu?" }).fill("Tudo ótimo!");
+  await page.getByRole("button", { name: "Registrar", exact: true }).click();
+  await expect(page.locator(".bubble-inbound")).toContainText("Tudo ótimo!");
+  await expect(page.getByRole("button", { name: /Ana Pereira/ })).toContainText("Responder");
+  await page.screenshot({ path: "test-results/crm-conversations-desktop.png", fullPage: true });
+
+  // Agenda: create and refuse a double booking.
+  await nav.getByRole("link", { name: "Agenda", exact: true }).click();
+  const book = async (title: string) => {
+    await page.getByRole("button", { name: "+ Novo compromisso" }).click();
+    await page.getByRole("textbox", { name: "Título" }).fill(title);
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  };
+  await book("Visita técnica");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Visita técnica")).toBeVisible();
+  await book("Outra visita");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Já existe um compromisso");
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.screenshot({ path: "test-results/crm-agenda-desktop.png", fullPage: true });
+
+  // The other CRM tabs load on real data and the layout holds on a phone.
+  await nav.getByRole("link", { name: "CRM", exact: true }).click();
+  await page.getByRole("tab", { name: "Clientes" }).click();
+  await expect(page.getByText(/1 orçamento\(s\) · Aprovado R\$\s1\.500,00/)).toBeVisible();
+  await page.getByRole("tab", { name: "Alertas" }).click();
+  await expect(page.getByText(/Nada pendente/)).toBeVisible();
+  await page.getByRole("tab", { name: "Reativação" }).click();
+  await expect(page.getByText(/Nenhuma oportunidade de retomada/)).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [path, name] of [
+    ["/app/crm", "crm"],
+    ["/app/agenda", "agenda"],
+    ["/app/conversations", "conversations"],
+    ["/app/notifications", "notifications"],
+  ]) {
+    await page.locator(".mobile-nav").getByRole("button", { name: "Abrir menu" }).click();
+    await page.getByRole("link", { name: { crm: "CRM", agenda: "Agenda", conversations: "Conversas", notifications: "Notificações" }[name]!, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(path + "$"));
+    await page.waitForTimeout(300);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      name + " must not overflow the phone viewport",
+    ).toBe(true);
+    await page.screenshot({ path: `test-results/crm-${name}-mobile.png`, fullPage: true });
+  }
+  expect(errors).toEqual([]);
+});

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": { "value": "centralus" },
+    "environmentName": { "value": "orcai-dev-c691" },
+    "sessionId": { "value": "c6911ed3-d816-4581-8cd1-cc8de4e7a1be" },
+    "deployedBy": { "value": "Josué Monteiro" },
+    "createdAt": { "value": "2026-09-22T14:09:25.7160350-03:00" },
+    "entraAdminObjectId": { "value": "DEPLOY_TIME_ENTRA_OBJECT_ID" },
+    "entraAdminName": { "value": "DEPLOY_TIME_ENTRA_DISPLAY_NAME" },
+    "entraAdminType": { "value": "User" },
+    "apiImageTag": { "value": "orcai-api:latest" },
+    "frontendImageTag": { "value": "orcai-web:latest" },
+    "googleClientId": { "value": "745237422731-0kmi5f4f63n3ifee06ckidb4t9b7ds0l.apps.googleusercontent.com" }
+  }
+}

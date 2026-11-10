@@ -1,5 +1,5 @@
 using Orcai.Application;
-namespace Orcai.Api;
+namespace Orcai.Api.Utils;
 
 public static class ServiceResultExtensions
 {

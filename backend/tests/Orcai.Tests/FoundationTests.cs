@@ -72,6 +72,41 @@ public sealed class FoundationTests
         Assert.Equal("owner@example.com", user.Email);
     }
     [Fact]
+    public async Task RefreshCookieRotatesAndLogoutRevokesSession()
+    {
+        using var factory = new ApiFactory(); using var client = factory.CreateReadyClient();
+        var auth = await Register(client, "refresh@example.com", "Empresa");
+        Assert.False(string.IsNullOrWhiteSpace(auth.AccessToken));
+        var refresh = await client.PostAsync("/api/auth/refresh", null);
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var refreshed = await refresh.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.NotNull(refreshed);
+        Assert.NotEqual(auth.AccessToken, refreshed!.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/auth/refresh", null)).StatusCode);
+    }
+    [Fact]
+    public async Task ReusedRefreshTokenRevokesOtherSessions()
+    {
+        using var factory = new ApiFactory();
+        using var setup = factory.CreateReadyClient();
+        using var first = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        using var second = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        var registration = await first.PostAsJsonAsync("/api/auth/register", new RegisterRequest("Pessoa Teste", "reuse@example.com", "uma-senha-segura-2026", "Empresa"));
+        var firstCookie = registration.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        var login = await second.PostAsJsonAsync("/api/auth/login", new LoginRequest("reuse@example.com", "uma-senha-segura-2026"));
+        var secondCookie = login.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        using var rotate = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+        rotate.Headers.Add("Cookie", firstCookie);
+        Assert.Equal(HttpStatusCode.OK, (await first.SendAsync(rotate)).StatusCode);
+        using var replay = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+        replay.Headers.Add("Cookie", firstCookie);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await first.SendAsync(replay)).StatusCode);
+        using var other = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+        other.Headers.Add("Cookie", secondCookie);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await second.SendAsync(other)).StatusCode);
+    }
+    [Fact]
     public async Task AnonymousAndInvalidTokensCannotReadBusiness()
     {
         using var factory = new ApiFactory(); using var client = factory.CreateReadyClient();
