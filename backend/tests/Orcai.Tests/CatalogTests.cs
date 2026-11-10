@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Orcai.Application;
 using Orcai.Domain;
 namespace Orcai.Tests;
@@ -49,5 +50,23 @@ public sealed class CatalogTests
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/products", new ProductRequest("Serviço", null, "un", -1))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/products", new ProductRequest("Serviço", null, "un", 1.001m))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/customers", new CustomerRequest(" ", null, null, null, null, null, null))).StatusCode);
+    }
+    [Fact]
+    public async Task CustomersArePagedSearchableByContactAndScopedToTheBusiness()
+    {
+        using var factory = new ApiFactory(); using var client = factory.CreateReadyClient();
+        await Register(client, "paged");
+        for (var i = 1; i <= 12; i++)
+            (await client.PostAsJsonAsync("/api/customers", new CustomerRequest($"Cliente {i:00}", null, $"cliente{i}@example.com", i == 7 ? "(17) 3322-4665" : null, null, null, null))).EnsureSuccessStatusCode();
+        var second = await client.GetFromJsonAsync<JsonElement>("/api/customers/page?page=2&pageSize=10");
+        Assert.Equal(12, second.GetProperty("total").GetInt32());
+        Assert.Equal(["Cliente 11", "Cliente 12"], second.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("name").GetString()));
+        var byPhone = await client.GetFromJsonAsync<JsonElement>("/api/customers/page?search=3322");
+        Assert.Equal("Cliente 07", Assert.Single(byPhone.GetProperty("items").EnumerateArray()).GetProperty("name").GetString());
+        var byEmail = await client.GetFromJsonAsync<JsonElement>("/api/customers/page?search=CLIENTE12@");
+        Assert.Equal(1, byEmail.GetProperty("total").GetInt32());
+        Assert.Equal(100, (await client.GetFromJsonAsync<JsonElement>("/api/customers/page?pageSize=500")).GetProperty("pageSize").GetInt32());
+        await Register(client, "paged-other");
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/customers/page")).GetProperty("total").GetInt32());
     }
 }

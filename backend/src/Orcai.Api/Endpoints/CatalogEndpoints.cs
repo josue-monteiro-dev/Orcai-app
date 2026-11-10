@@ -9,6 +9,7 @@ public static class CatalogEndpoints
     {
         var customers = app.MapGroup("/api/customers").RequireAuthorization();
         customers.MapGet("", async (string? search, ICatalogService service, INotificationContext notifications, CancellationToken ct) => (await service.ListCustomers(search, ct)).ToHttpResult(notifications));
+        customers.MapGet("/page", async (string? search, int? page, int? pageSize, ICatalogService service, INotificationContext notifications, CancellationToken ct) => (await service.PageCustomers(search, page ?? 1, pageSize ?? 25, ct)).ToHttpResult(notifications));
         customers.MapGet("/{id:guid}", async (Guid id, ICatalogService service, INotificationContext notifications, CancellationToken ct) => (await service.GetCustomer(id, ct)).ToHttpResult(notifications));
         customers.MapPost("", async (CustomerRequest r, ICatalogService service, INotificationContext notifications, CancellationToken ct) => (await service.CreateCustomer(r, ct)).ToHttpResult(notifications));
         customers.MapPut("/{id:guid}", async (Guid id, CustomerRequest r, ICatalogService service, INotificationContext notifications, CancellationToken ct) => (await service.UpdateCustomer(id, r, ct)).ToHttpResult(notifications));

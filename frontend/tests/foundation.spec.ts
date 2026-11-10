@@ -941,3 +941,55 @@ test("first steps guide opens once, walks the screens and reopens from the menu"
   await expect(guide.getByText("Complete o perfil da empresa")).toBeVisible();
   expect(marked).toBe(1);
 });
+
+test("customers: grid shows every field, searches, paginates and edits", async ({ page }) => {
+  await signedIn(page);
+  const customer = (n: number, over: object = {}) => ({ id: "c" + n, name: `Cliente ${String(n).padStart(2, "0")}`, document: null, email: `cliente${n}@example.com`,
+    phone: null, whatsApp: null, address: null, notes: null, ...over });
+  const items = [
+    customer(1, { name: "Gráfica e Brindes Barretos", document: "12.345.678/0001-90", phone: "(17) 3322-4665", whatsApp: "17996030676",
+      address: "Av. 15, 100 - Barretos/SP", notes: "Prefere orçamento por WhatsApp" }),
+    ...Array.from({ length: 24 }, (_, i) => customer(i + 2)),
+  ];
+  const requests: URLSearchParams[] = [];
+  await page.route("**/api/customers/page?**", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    requests.push(query);
+    return route.fulfill({ json: { total: 60, page: Number(query.get("page")), pageSize: Number(query.get("pageSize")), items } });
+  });
+  let edited: unknown;
+  await page.route("**/api/customers/c1", async (route) => {
+    edited = route.request().postDataJSON();
+    await route.fulfill({ json: { id: "c1" } });
+  });
+  await page.goto("/app/customers");
+  const grid = page.getByRole("table", { name: "Clientes" });
+  await expect(grid.getByText("Gráfica e Brindes Barretos")).toBeVisible();
+  await expect(grid.getByText("12.345.678/0001-90")).toBeVisible();
+  await expect(grid.getByText("(17) 3322-4665")).toBeVisible();
+  await expect(grid.getByText("17996030676")).toBeVisible();
+  await expect(grid.getByText("Av. 15, 100 - Barretos/SP")).toBeVisible();
+  await expect(grid.getByText("Prefere orçamento por WhatsApp")).toBeVisible();
+
+  await expect(page.getByText("1–25 de 60")).toBeVisible();
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  await expect.poll(() => requests.at(-1)?.get("page")).toBe("2");
+  await page.getByRole("combobox", { name: /Por página/ }).click();
+  await page.getByRole("option", { name: "50" }).click();
+  await expect.poll(() => [requests.at(-1)?.get("page"), requests.at(-1)?.get("pageSize")]).toEqual(["1", "50"]);
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  await expect.poll(() => requests.at(-1)?.get("page")).toBe("2");
+  // A new search starts again from the first page.
+  await page.getByRole("textbox", { name: /Buscar/ }).fill("3322");
+  await expect.poll(() => [requests.at(-1)?.get("search"), requests.at(-1)?.get("page")]).toEqual(["3322", "1"]);
+
+  await page.getByRole("button", { name: "Editar Gráfica e Brindes Barretos" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Telefone")).toHaveValue("(17) 3322-4665");
+  await dialog.getByLabel("Telefone").fill("(17) 3322-0000");
+  await page.screenshot({ path: "test-results/customers-grid.png", fullPage: true });
+  await dialog.getByRole("button", { name: "Salvar cliente" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(edited).toEqual({ name: "Gráfica e Brindes Barretos", document: "12.345.678/0001-90", email: "cliente1@example.com", phone: "(17) 3322-0000",
+    whatsApp: "17996030676", address: "Av. 15, 100 - Barretos/SP", notes: "Prefere orçamento por WhatsApp" });
+});

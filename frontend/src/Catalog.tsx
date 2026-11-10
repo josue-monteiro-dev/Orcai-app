@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 import {
   Alert,
   Button,
@@ -8,12 +8,27 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  IconButton,
   Paper,
   Stack,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TablePagination,
+  TableRow,
   TextField,
+  Tooltip,
 } from "@mui/material";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DeleteOutlined, EditOutlined } from "@mui/icons-material";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -232,6 +247,157 @@ function ProductEditor({
     </Dialog>
   );
 }
+type CustomerPage = {
+  items: Customer[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+function CustomersGrid({
+  search,
+  edit,
+  remove,
+}: {
+  search: string;
+  edit: (item: Customer) => void;
+  remove: (item: Customer) => void;
+}) {
+  const [page, setPage] = useState(0),
+    [pageSize, setPageSize] = useState(25);
+  const term = useDeferredValue(search.trim());
+  const [lastTerm, setLastTerm] = useState(term);
+  if (term !== lastTerm) {
+    setLastTerm(term);
+    setPage(0);
+  }
+  const query = useQuery({
+    queryKey: ["customers", "page", term, page, pageSize],
+    queryFn: () =>
+      api<CustomerPage>(
+        `/customers/page?search=${encodeURIComponent(term)}&page=${page + 1}&pageSize=${pageSize}`,
+      ),
+    placeholderData: keepPreviousData,
+  });
+  const rows = query.data?.items ?? [];
+  const total = query.data?.total ?? 0;
+  // After deleting the last row of the last page, go back to the first page instead of showing an empty one.
+  if (
+    query.data &&
+    !query.isPlaceholderData &&
+    page > 0 &&
+    page * pageSize >= total
+  )
+    setPage(0);
+  return (
+    <>
+      {query.isPending && <p role="status">Carregando…</p>}
+      {query.isError && <Alert severity="error">{query.error.message}</Alert>}
+      {query.data && total === 0 && !term ? (
+        <Paper className="empty-state" variant="outlined">
+          Nenhum cliente cadastrado. Cadastre o primeiro para começar.
+        </Paper>
+      ) : (
+        query.data && (
+          <Paper variant="outlined">
+            <TableContainer className="admin-grid">
+              <Table size="small" stickyHeader aria-label="Clientes">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Nome</TableCell>
+                    <TableCell>CPF/CNPJ</TableCell>
+                    <TableCell>E-mail</TableCell>
+                    <TableCell>Telefone</TableCell>
+                    <TableCell>WhatsApp</TableCell>
+                    <TableCell>Endereço</TableCell>
+                    <TableCell align="right">Ações</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {rows.map((item) => (
+                    <TableRow key={item.id} hover>
+                      <TableCell>
+                        <strong>{item.name}</strong>
+                        {item.notes && (
+                          <div className="admin-grid-sub catalog-grid-notes">
+                            {item.notes}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>{item.document || "—"}</TableCell>
+                      <TableCell>{item.email || "—"}</TableCell>
+                      <TableCell>{item.phone || "—"}</TableCell>
+                      <TableCell>{item.whatsApp || "—"}</TableCell>
+                      <TableCell className="admin-grid-address">
+                        {item.address || "—"}
+                      </TableCell>
+                      <TableCell align="right">
+                        <Stack
+                          direction="row"
+                          spacing={0.5}
+                          sx={{ justifyContent: "flex-end" }}
+                        >
+                          <Tooltip title="Editar">
+                            <IconButton
+                              aria-label={"Editar " + item.name}
+                              onClick={() => edit(item)}
+                            >
+                              <EditOutlined fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Excluir">
+                            <IconButton
+                              color="error"
+                              aria-label={"Excluir " + item.name}
+                              onClick={() => remove(item)}
+                            >
+                              <DeleteOutlined fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Stack>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {rows.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={7}>
+                        Nenhum cliente encontrado para essa busca.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+            <TablePagination
+              component="div"
+              count={total}
+              page={page * pageSize >= total && page > 0 ? 0 : page}
+              onPageChange={(_, next) => setPage(next)}
+              rowsPerPage={pageSize}
+              rowsPerPageOptions={[10, 25, 50, 100]}
+              onRowsPerPageChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(0);
+              }}
+              labelRowsPerPage="Por página"
+              labelDisplayedRows={({ from, to, count }) =>
+                `${from}–${to} de ${count}`
+              }
+              getItemAriaLabel={(type) =>
+                type === "next"
+                  ? "Próxima página"
+                  : type === "previous"
+                    ? "Página anterior"
+                    : type === "first"
+                      ? "Primeira página"
+                      : "Última página"
+              }
+            />
+          </Paper>
+        )
+      )}
+    </>
+  );
+}
 export default function Catalog({ kind }: { kind: "customers" | "products" }) {
   const [search, setSearch] = useState(""),
     [editor, setEditor] = useState<Partial<Customer & Product> | null>(null),
@@ -242,6 +408,7 @@ export default function Catalog({ kind }: { kind: "customers" | "products" }) {
   const customers = kind === "customers";
   const query = useQuery({
     queryKey: [kind, search],
+    enabled: !customers,
     queryFn: () =>
       api<(Customer & Product)[]>(
         "/" + kind + "?search=" + encodeURIComponent(search),
@@ -271,11 +438,25 @@ export default function Catalog({ kind }: { kind: "customers" | "products" }) {
         </Button>
       </div>
       <TextField
-        label="Buscar por nome"
+        label={
+          customers
+            ? "Buscar por nome, e-mail, telefone ou CPF/CNPJ"
+            : "Buscar por nome"
+        }
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
-      {query.isPending && <p role="status">Carregando…</p>}
+      {customers && (
+        <CustomersGrid
+          search={search}
+          edit={setEditor}
+          remove={(item) => {
+            remove.reset();
+            setDeleting(item);
+          }}
+        />
+      )}
+      {!customers && query.isPending && <p role="status">Carregando…</p>}
       {query.isError && <Alert severity="error">{query.error.message}</Alert>}
       {query.data?.length === 0 && (
         <Paper className="empty-state" variant="outlined">
