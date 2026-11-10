@@ -81,7 +81,8 @@ public sealed class AuthSecurityTests
     {
         // RFC 6238 appendix B, SHA-1, T = 59 s, secret "12345678901234567890", truncated to 6 digits.
         var secret = Totp.Base32("12345678901234567890"u8);
-        Assert.Equal("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", secret);
+        // Public test vector from the RFC, not a credential: it only encodes the digits above.
+        Assert.Equal("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", secret); // ggignore
         Assert.Equal("287082", Totp.Code(secret, 1));
     }
 
