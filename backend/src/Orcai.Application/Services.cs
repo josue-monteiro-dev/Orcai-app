@@ -4,6 +4,7 @@ namespace Orcai.Application;
 public interface ICatalogService
 {
     Task<ServiceResult> ListCustomers(string? search, CancellationToken ct);
+    Task<ServiceResult> PageCustomers(string? search, int page, int pageSize, CancellationToken ct);
     Task<ServiceResult> GetCustomer(Guid id, CancellationToken ct);
     Task<ServiceResult> CreateCustomer(CustomerRequest r, CancellationToken ct);
     Task<ServiceResult> UpdateCustomer(Guid id, CustomerRequest r, CancellationToken ct);

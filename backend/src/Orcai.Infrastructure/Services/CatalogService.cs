@@ -14,6 +14,26 @@ public sealed class CatalogService(IApplicationDbContext db, ICurrentTenant tena
             return Ok(await query.OrderBy(x => x.Name).Take(500).ToListAsync(ct));
         });
 
+    // Customers screen grid: searches name, contact and document, ordered by name, one page at a time.
+    public Task<ServiceResult> PageCustomers(string? search, int page, int pageSize, CancellationToken ct) => Execute(async () =>
+        {
+            page = Math.Max(page, 1);
+            pageSize = pageSize <= 0 ? 25 : Math.Clamp(pageSize, 10, 100);
+            var query = db.Customers.AsNoTracking();
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToLower();
+                query = query.Where(x => x.Name.ToLower().Contains(term)
+                    || (x.Email != null && x.Email.ToLower().Contains(term))
+                    || (x.Phone != null && x.Phone.Contains(term))
+                    || (x.WhatsApp != null && x.WhatsApp.Contains(term))
+                    || (x.Document != null && x.Document.Contains(term)));
+            }
+            var total = await query.CountAsync(ct);
+            var items = await query.OrderBy(x => x.Name).ThenBy(x => x.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
+            return Ok(new { items, total, page, pageSize });
+        });
+
     public Task<ServiceResult> GetCustomer(Guid id, CancellationToken ct) => Execute(async () =>
         { return await db.Customers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct) is { } item ? Ok(item) : NotFound(); });
 
