@@ -6,6 +6,7 @@ import {
   Button,
   Chip,
   CircularProgress,
+  MenuItem,
   Paper,
   Stack,
   TextField,
@@ -13,11 +14,14 @@ import {
 } from "@mui/material";
 import {
   ArrowForward,
+  CalendarMonthOutlined,
   CheckCircleOutlined,
   Instagram,
-  Logout,
-  SettingsOutlined,
+  MailOutlined,
+  NotificationsActiveOutlined,
+  PictureAsPdfOutlined,
   SpaceDashboardOutlined,
+  WhatsApp,
 } from "@mui/icons-material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GoogleLogin } from "@react-oauth/google";
@@ -33,6 +37,12 @@ import { ForgotPassword, ResetPassword } from "./PasswordReset";
 import { ThemeToggle } from "./theme";
 import MobileNavigation from "./MobileNavigation";
 import NotificationBell from "./NotificationBell";
+import { AccessBanner } from "./Billing";
+import BusinessLogo from "./BusinessLogo";
+import OnboardingGuide from "./OnboardingGuide";
+import ProfileMenu from "./ProfileMenu";
+import PaymentAccount from "./PaymentAccount";
+import { segments, storedReferral } from "./signup";
 import { money } from "./format";
 import type { PublicPlan } from "./planApi";
 
@@ -90,6 +100,11 @@ function PublicPlans() {
             {money(plan.monthlyPrice)}
             <small>/mês</small>
           </strong>
+          {plan.annualPrice && (
+            <span className="pricing-annual">
+              ou {money(plan.annualPrice)} no plano anual ({plan.annualDiscountPercent}% off)
+            </span>
+          )}
           <p>{plan.description}</p>
           <ul>
             <li>{plan.monthlyAiMessages} mensagens com IA por mês</li>
@@ -132,8 +147,9 @@ function Landing() {
               <span className="green">Faz no Orçaí.</span>
             </h1>
             <p className="lead">
-              Crie orçamentos profissionais em minutos, envie pelo WhatsApp,
-              receba a aprovação do cliente e organize suas cobranças.
+              Crie orçamentos profissionais em minutos, envie pelo WhatsApp ou
+              em PDF, receba a aprovação do cliente, organize sua agenda de
+              atendimentos e suas cobranças.
             </p>
             <Button
               component={Link}
@@ -142,9 +158,11 @@ function Landing() {
               size="large"
               endIcon={<ArrowForward />}
             >
-              Comece agora
+              Teste grátis por 7 dias
             </Button>
             <p className="fine">
+              Sem cartão para começar.
+              <br />
               Simples para quem trabalha por conta própria.
               <br />
               Profissional para quem recebe.
@@ -197,6 +215,31 @@ function Landing() {
             </div>
           </div>
         </section>
+        <section className="features" aria-label="Recursos">
+          {[
+            {
+              icon: <PictureAsPdfOutlined />,
+              title: "Orçamento em PDF",
+              text: "Gere um PDF com a sua marca e envie para o cliente pelo WhatsApp, e-mail ou como preferir. O cliente também pode baixar pelo link.",
+            },
+            {
+              icon: <CalendarMonthOutlined />,
+              title: "Agenda de atendimentos",
+              text: "Marque visitas, serviços, reuniões e ligações vinculados ao cliente, com horário e local, tudo em um só lugar.",
+            },
+            {
+              icon: <NotificationsActiveOutlined />,
+              title: "Notificações",
+              text: "Seja avisado antes de cada atendimento, quando o cliente abrir ou aprovar o orçamento e quando uma cobrança vencer.",
+            },
+          ].map((f) => (
+            <Paper key={f.title} className="feature-card" variant="outlined">
+              <span className="feature-icon">{f.icon}</span>
+              <h3>{f.title}</h3>
+              <p>{f.text}</p>
+            </Paper>
+          ))}
+        </section>
         <PublicPlans />
         <section className="steps" aria-label="Como funciona">
           {[
@@ -216,17 +259,42 @@ function Landing() {
       <footer>
         <Brand />
         <span>Crie. Envie. Aprove. Receba.</span>
-        <a
-          className="footer-social"
-          href="https://www.instagram.com/orcai.aplicativo/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Instagram fontSize="small" />
-          @orcai.aplicativo
-        </a>
+        <div className="footer-contacts">
+          <a
+            className="footer-social"
+            href="https://www.instagram.com/orcai.aplicativo/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Instagram fontSize="small" />
+            @orcai.aplicativo
+          </a>
+          <a
+            className="footer-social"
+            href="https://wa.me/5517991055302"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <WhatsApp fontSize="small" />
+            (17) 99105-5302
+          </a>
+          <a className="footer-social" href="mailto:contato@jklglabs.com">
+            <MailOutlined fontSize="small" />
+            contato@jklglabs.com
+          </a>
+        </div>
         <LegalLinks />
-        <small>Orçaí · JKLG Labs</small>
+        <small>
+          Orçaí · By{" "}
+          <a
+            className="footer-social"
+            href="https://jklglabs.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            JKLG Labs
+          </a>
+        </small>
       </footer>
     </div>
   );
@@ -260,11 +328,14 @@ function AuthPage({
     defaultValues: { name: "", businessName: "", email: "", password: "", totpCode: "" },
   });
   const [codeRequired, setCodeRequired] = useState(false);
+  const [segment, setSegment] = useState("");
+  // Only sent when there is something to send, so a plain sign-up keeps its old body.
+  const signUpExtras = () => ({ segment: segment || undefined, referralCode: storedReferral() });
   const mutation = useMutation({
     mutationFn: (data: AuthForm) =>
       api<Session>(registerMode ? "/auth/register" : "/auth/login", {
         method: "POST",
-        body: JSON.stringify(data),
+        body: JSON.stringify(registerMode ? { ...data, ...signUpExtras() } : data),
       }),
     onSuccess: (session) => {
       onSession(session);
@@ -286,7 +357,7 @@ function AuthPage({
     mutationFn: ({ credential, businessName }: { credential: string; businessName?: string }) =>
       api<Session>(registerMode ? "/auth/google/signup" : "/auth/google/signin", {
         method: "POST",
-        body: JSON.stringify({ credential, businessName }),
+        body: JSON.stringify(registerMode ? { credential, businessName, ...signUpExtras() } : { credential, businessName }),
       }),
     onSuccess: (session) => {
       onSession(session);
@@ -382,6 +453,19 @@ function AuthPage({
                   error={!!errors.businessName}
                   helperText={errors.businessName?.message}
                 />
+                <TextField
+                  select
+                  label="Área de atuação"
+                  value={segment}
+                  onChange={(e) => setSegment(e.target.value)}
+                  helperText={segment ? "Sua conta já começa com os serviços mais comuns da área, com preços para você ajustar." : "Opcional."}
+                >
+                  {segments.map(([value, label]) => (
+                    <MenuItem key={value} value={value}>
+                      {label}
+                    </MenuItem>
+                  ))}
+                </TextField>
               </>
             )}
             {!googleCredential && (
@@ -488,12 +572,6 @@ const businessSchema = z.object({
   email: z.union([z.literal(""), z.email("Informe um e-mail válido.")]),
   phone: z.string().max(30),
   whatsApp: z.string().max(30),
-  logoUrl: z
-    .string()
-    .refine(
-      (value) => !value || (/^https:\/\//.test(value) && URL.canParse(value)),
-      "Use uma URL HTTPS válida.",
-    ),
   address: z.string().max(500),
 });
 type BusinessForm = z.infer<typeof businessSchema>;
@@ -512,7 +590,6 @@ function SettingsForm({ business }: { business: Business }) {
       email: business.email ?? "",
       phone: business.phone ?? "",
       whatsApp: business.whatsApp ?? "",
-      logoUrl: business.logoUrl ?? "",
       address: business.address ?? "",
     },
   });
@@ -530,7 +607,6 @@ function SettingsForm({ business }: { business: Business }) {
     ["email", "E-mail comercial"],
     ["phone", "Telefone"],
     ["whatsApp", "WhatsApp"],
-    ["logoUrl", "URL do logo (HTTPS)"],
     ["address", "Endereço"],
   ];
   return (
@@ -543,6 +619,7 @@ function SettingsForm({ business }: { business: Business }) {
       </Typography>
       <form onSubmit={handleSubmit((data) => mutation.mutate(data))}>
         <Stack spacing={2.5}>
+          <BusinessLogo business={business} />
           {fields.map(([field, label]) => (
             <TextField
               key={field}
@@ -619,21 +696,6 @@ function Workspace({ logout }: { logout: () => void }) {
             Administração
           </Button>
         )}
-        <Button
-          component={Link}
-          to="/app/settings"
-          startIcon={<SettingsOutlined />}
-        >
-          Configurações
-        </Button>
-        <Button
-          className="logout"
-          onClick={logout}
-          startIcon={<Logout />}
-          color="inherit"
-        >
-          Sair
-        </Button>
       </aside>
       <main className="workspace-main">
         <div className="workspace-header">
@@ -641,9 +703,10 @@ function Workspace({ logout }: { logout: () => void }) {
           <div className="workspace-header-actions">
             <ThemeToggle />
             <NotificationBell />
-            <Chip label="Sua empresa" size="small" variant="outlined" />
+            <ProfileMenu business={business.data} logout={logout} />
           </div>
         </div>
+        <AccessBanner />
         {business.isPending ? (
           <Box role="status" aria-label="Carregando empresa" sx={{ p: 5 }}>
             <CircularProgress />
@@ -675,7 +738,12 @@ function Workspace({ logout }: { logout: () => void }) {
             />
             <Route
               path="settings"
-              element={<SettingsForm business={business.data} />}
+              element={
+                <Stack spacing={3}>
+                  <SettingsForm business={business.data} />
+                  <PaymentAccount business={business.data} />
+                </Stack>
+              }
             />
             <Route path="/" element={<Dashboard />} />
             <Route path="charges" element={<Collections />} />
@@ -693,6 +761,7 @@ function Workspace({ logout }: { logout: () => void }) {
         )}
       </main>
       <MobileNavigation logout={logout} />
+      <OnboardingGuide />
     </div>
   );
 }

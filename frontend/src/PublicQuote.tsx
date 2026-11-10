@@ -22,6 +22,12 @@ export default function PublicQuote() {
     queryFn: () => api<Quote>("/public/quotes/" + token),
     refetchOnWindowFocus: true,
   });
+  const pay = useMutation({
+    mutationFn: () => api<{ url: string }>("/public/quotes/" + token + "/pay", { method: "POST" }),
+    onSuccess: (result) => window.location.assign(result.url),
+  });
+  // Back from the Asaas page after paying: the confirmation arrives by webhook in a few moments.
+  const [returnedPaid] = useState(() => window.location.hash === "#pagamento=ok");
   const respond = useMutation({
     mutationFn: (value: "approve" | "reject") =>
       api<Quote>("/public/quotes/" + token + "/" + value, { method: "POST" }),
@@ -61,6 +67,25 @@ export default function PublicQuote() {
                 Recusar orçamento
               </Button>
             </div>
+          ) : q.data.paid ? (
+            <Alert severity="success">Orçamento aprovado e pago. Obrigado!</Alert>
+          ) : q.data.canPay ? (
+            <Stack spacing={1.5}>
+              <Alert severity={returnedPaid ? "info" : "success"}>
+                {returnedPaid
+                  ? "Recebemos seu pagamento e estamos confirmando. Atualize a página em alguns instantes."
+                  : "Orçamento aprovado. Você já pode pagar pelo Pix ou no cartão."}
+              </Alert>
+              <div className="public-actions">
+                <Button variant="contained" size="large" disabled={pay.isPending} onClick={() => pay.mutate()}>
+                  {pay.isPending ? "Abrindo pagamento…" : "Pagar agora"}
+                </Button>
+              </div>
+              {pay.isError && <Alert severity="error">{pay.error.message}</Alert>}
+              <small className="public-help">
+                Pagamento processado pelo Asaas. O valor vai direto para {q.data.business.name}.
+              </small>
+            </Stack>
           ) : (
             <Alert severity={q.data.status === "Approved" ? "success" : "info"}>
               {q.data.status === "Approved"
@@ -84,6 +109,12 @@ export default function PublicQuote() {
           <p className="public-help">
             Você não precisa criar uma conta. Sua resposta será registrada neste
             orçamento.
+          </p>
+          <p className="public-invite">
+            Orçamento feito com Orçaí.{" "}
+            <a href={"/?ref=" + (q.data.business.referralCode ?? "")}>
+              Crie os seus orçamentos grátis
+            </a>
           </p>
         </Stack>
       )}

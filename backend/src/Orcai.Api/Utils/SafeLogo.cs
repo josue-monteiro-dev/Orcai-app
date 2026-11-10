@@ -32,6 +32,14 @@ public static class SafeLogo
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or ArgumentException or InvalidOperationException or NotSupportedException or OverflowException) { return null; }
     }
+    /// <summary>The media type of an uploaded logo, from its content (never from the name or the browser), or null when it is not a usable PNG or JPEG.</summary>
+    public static string? UploadType(byte[] data)
+    {
+        if (data.Length == 0 || data.Length > Orcai.Domain.BusinessLogo.MaxBytes || !HasSafeDimensions(data)) return null;
+        var type = data[0] == 137 ? "image/png" : "image/jpeg";
+        try { using var image = XImage.FromStream(new MemoryStream(data)); return image.PixelWidth > 0 && image.PixelHeight > 0 ? type : null; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException or IOException or OverflowException) { return null; }
+    }
     public static bool HasSafeDimensions(byte[] data)
     {
         static bool Allowed(int w, int h) => w > 0 && h > 0 && w <= 4096 && h <= 4096;

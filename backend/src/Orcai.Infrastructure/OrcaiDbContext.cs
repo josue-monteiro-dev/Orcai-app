@@ -11,11 +11,13 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<LegalDocument> LegalDocuments => Set<LegalDocument>();
     public DbSet<Business> Businesses => Set<Business>();
+    public DbSet<BusinessEmail> BusinessEmails => Set<BusinessEmail>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<ProductService> Products => Set<ProductService>();
     public DbSet<Quote> Quotes => Set<Quote>();
     public DbSet<QuoteItem> QuoteItems => Set<QuoteItem>();
     public DbSet<Charge> Charges => Set<Charge>();
+    public DbSet<PaymentAccount> PaymentAccounts => Set<PaymentAccount>();
     public DbSet<Lead> Leads => Set<Lead>();
     public DbSet<LeadTaskHistory> LeadTaskHistory => Set<LeadTaskHistory>();
     public DbSet<Appointment> Appointments => Set<Appointment>();
@@ -29,6 +31,10 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
     public DbSet<BusinessSettings> BusinessSettings => Set<BusinessSettings>();
     public DbSet<KnowledgeEntry> KnowledgeEntries => Set<KnowledgeEntry>();
+    public DbSet<BillingCheckout> BillingCheckouts => Set<BillingCheckout>();
+    public DbSet<BusinessLogo> BusinessLogos => Set<BusinessLogo>();
+    public DbSet<BillingPayment> BillingPayments => Set<BillingPayment>();
+    public DbSet<ProcessedBillingWebhook> ProcessedBillingWebhooks => Set<ProcessedBillingWebhook>();
     public void ClearTracking() => ChangeTracker.Clear();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -50,6 +56,14 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
         b.Entity<LegalDocument>().HasIndex(x => x.Code).IsUnique();
         b.Entity<LegalDocument>().Property(x => x.Code).HasMaxLength(32);
         b.Entity<Business>().HasIndex(x => x.OwnerId).IsUnique();
+        b.Entity<Business>().HasIndex(x => x.ReferralCode).IsUnique();
+        b.Entity<Business>().HasIndex(x => x.ReferredByBusinessId);
+        b.Entity<Business>().Property(x => x.ReferralCode).HasMaxLength(12);
+        b.Entity<Business>().Property(x => x.Segment).HasMaxLength(30);
+        // Lifecycle e-mails are platform records, written by the worker for any business: no tenant filter.
+        b.Entity<BusinessEmail>().Property(x => x.Kind).HasMaxLength(80);
+        b.Entity<BusinessEmail>().HasIndex(x => new { x.BusinessId, x.Kind }).IsUnique();
+        b.Entity<BusinessEmail>().HasOne<Business>().WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<Business>().HasOne<User>().WithOne().HasForeignKey<Business>(x => x.OwnerId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<Business>().Property(x => x.NextQuoteNumber).IsConcurrencyToken();
         b.Entity<Business>().HasQueryFilter(x => tenant.BusinessId != null && x.Id == tenant.BusinessId);
@@ -59,10 +73,23 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
         ConfigureTenant<QuoteItem>(b);
         ConfigureTenant<Charge>(b);
         b.Entity<Customer>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
+        // Each business of the platform appears once in the admin's CRM; null (every other customer) repeats freely.
+        b.Entity<Customer>().HasIndex(x => new { x.BusinessId, x.PlatformBusinessId }).IsUnique();
         b.Entity<ProductService>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
         b.Entity<Quote>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
         b.Entity<QuoteItem>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
         b.Entity<Charge>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
+        b.Entity<Charge>().Property(x => x.ProviderCheckoutId).HasMaxLength(100);
+        b.Entity<Charge>().Property(x => x.CheckoutUrl).HasMaxLength(300);
+        b.Entity<Charge>().Property(x => x.ProviderPaymentId).HasMaxLength(100);
+        b.Entity<Charge>().HasIndex(x => x.ProviderCheckoutId);
+        ConfigureTenant<PaymentAccount>(b);
+        b.Entity<PaymentAccount>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
+        b.Entity<PaymentAccount>().HasIndex(x => x.BusinessId).IsUnique();
+        b.Entity<PaymentAccount>().Property(x => x.ProviderAccountId).HasMaxLength(100);
+        b.Entity<PaymentAccount>().Property(x => x.WalletId).HasMaxLength(100);
+        b.Entity<PaymentAccount>().Property(x => x.ApiKey).HasMaxLength(1000);
+        b.Entity<PaymentAccount>().Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
         b.Entity<Quote>().HasIndex(x => new { x.BusinessId, x.Number }).IsUnique();
         b.Entity<Quote>().Property(x => x.Version).IsConcurrencyToken();
         b.Entity<Charge>().Property(x => x.Version).IsConcurrencyToken();
@@ -153,6 +180,11 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
         b.Entity<BusinessSettings>().Property(x => x.AgentName).HasMaxLength(80);
         b.Entity<BusinessSettings>().Property(x => x.AgentTone).HasMaxLength(80);
         b.Entity<KnowledgeEntry>().Property(x => x.Title).HasMaxLength(120);
+        ConfigureBilling(b);
+        ConfigureTenant<BusinessLogo>(b);
+        b.Entity<BusinessLogo>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
+        b.Entity<BusinessLogo>().HasIndex(x => x.BusinessId).IsUnique();
+        b.Entity<BusinessLogo>().Property(x => x.ContentType).HasMaxLength(20);
 
         b.Entity<AiModel>().HasData(new AiModel
         {
@@ -180,9 +212,10 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
             {
                 Code = "agent",
                 Name = "Agente",
-                Description = "Um agente de IA atende no WhatsApp da empresa e envia orçamentos com os preços do seu catálogo.",
+                Description = "A IA atende seus clientes no WhatsApp da empresa, responde automaticamente e envia orçamentos com os preços do seu catálogo.",
                 Badge = "Mais completo",
                 MonthlyPrice = 79.90m,
+                AnnualDiscountPercent = 10,
                 MonthlyAiMessages = 200,
                 MonthlyAgentConversations = 150,
                 MonthlyWhatsAppMessages = 950,
@@ -207,6 +240,32 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
             UsdToBrl = 5.15m,
             UpdatedAt = ConfigurationSeed.SeededAt
         });
+    }
+    private void ConfigureBilling(ModelBuilder b)
+    {
+        ConfigureTenant<BillingCheckout>(b);
+        ConfigureTenant<BillingPayment>(b);
+        b.Entity<BillingCheckout>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
+        b.Entity<BillingPayment>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
+        b.Entity<BillingCheckout>().Property(x => x.PlanCode).HasMaxLength(30);
+        b.Entity<BillingCheckout>().Property(x => x.Method).HasConversion<string>().HasMaxLength(10);
+        b.Entity<BillingCheckout>().Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Entity<BillingCheckout>().Property(x => x.ProviderCheckoutId).HasMaxLength(100);
+        b.Entity<BillingCheckout>().Property(x => x.CheckoutUrl).HasMaxLength(300);
+        b.Entity<BillingCheckout>().Property(x => x.ProviderSubscriptionId).HasMaxLength(100);
+        b.Entity<BillingCheckout>().Property(x => x.ProviderCustomerId).HasMaxLength(100);
+        // Serializes concurrent webhooks and returns for the same checkout.
+        b.Entity<BillingCheckout>().Property(x => x.UpdatedAt).IsConcurrencyToken();
+        b.Entity<BillingCheckout>().HasIndex(x => x.ProviderCheckoutId).IsUnique();
+        b.Entity<BillingCheckout>().HasIndex(x => x.ProviderSubscriptionId);
+        b.Entity<BillingPayment>().Property(x => x.ProviderPaymentId).HasMaxLength(100);
+        b.Entity<BillingPayment>().Property(x => x.Status).HasMaxLength(40);
+        b.Entity<BillingPayment>().HasIndex(x => x.ProviderPaymentId).IsUnique();
+        b.Entity<BillingPayment>().HasOne<BillingCheckout>().WithMany().HasForeignKey(x => new { x.CheckoutId, x.BusinessId })
+            .HasPrincipalKey(x => new { x.Id, x.BusinessId }).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ProcessedBillingWebhook>().HasKey(x => x.Id);
+        b.Entity<ProcessedBillingWebhook>().Property(x => x.Id).HasMaxLength(100);
+        b.Entity<ProcessedBillingWebhook>().Property(x => x.EventType).HasMaxLength(100);
     }
     private void ConfigureCrm(ModelBuilder b)
     {

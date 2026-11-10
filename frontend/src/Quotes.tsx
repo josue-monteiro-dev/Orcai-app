@@ -43,7 +43,12 @@ export type Quote = {
     whatsApp?: string;
     address?: string;
     logoUrl?: string;
+    /** Public page only: the sender's referral code, for the "made with Orçaí" invitation. */
+    referralCode?: string | null;
   };
+  /** Public page only: online payment through the link. */
+  canPay?: boolean;
+  paid?: boolean;
   status: string;
   issueDate: string;
   expirationDate: string;

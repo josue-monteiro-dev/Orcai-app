@@ -15,7 +15,7 @@ import {
 import { DeleteOutlined } from "@mui/icons-material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
-import { dateTimeLabel, whatsAppUrl } from "./format";
+import { dateTimeLabel, money, whatsAppUrl } from "./format";
 import { usePlan } from "./planApi";
 
 type Direction = "Outbound" | "Inbound" | "Note" | "Event";
@@ -89,7 +89,8 @@ export default function Conversations() {
     queryFn: () => api<{ id: string; name: string }[]>("/customers"),
   });
   const plan = usePlan();
-  const connected = !!plan.data?.includesAgent && !!plan.data.connection;
+  const includesAgent = !!plan.data?.includesAgent;
+  const connected = includesAgent && !!plan.data?.connection;
   const select = (id: string) => setParams({ customer: id });
   return (
     <Stack spacing={3}>
@@ -99,11 +100,20 @@ export default function Conversations() {
           <p>O histórico de contato de cada cliente em um só lugar.</p>
         </div>
       </div>
-      <Alert severity="info">
-        {connected
-          ? "As mensagens do seu WhatsApp chegam aqui. Quando você responde, o agente para de atender aquele cliente até você devolver a conversa."
-          : "O WhatsApp abre com a mensagem pronta para você confirmar o envio. As respostas do cliente não chegam sozinhas: registre-as aqui."}
-      </Alert>
+      {plan.data && !includesAgent ? (
+        <Alert severity="info">
+          Registre aqui as notas e os contatos de cada cliente.
+          {plan.data.upgrade &&
+            ` Com o plano ${plan.data.upgrade.name}, de ${money(plan.data.upgrade.monthlyPrice)} por mês, a IA responde seus clientes no WhatsApp automaticamente e envia orçamentos.`}{" "}
+          Para mudar de plano, fale com a JKLG Labs.
+        </Alert>
+      ) : (
+        <Alert severity="info">
+          {connected
+            ? "As mensagens do seu WhatsApp chegam aqui. Quando você responde, o agente para de atender aquele cliente até você devolver a conversa."
+            : "Conecte o WhatsApp da empresa em Plano e IA para a IA responder seus clientes automaticamente. Até lá, as respostas não chegam sozinhas: registre-as aqui."}
+        </Alert>
+      )}
       <div className={"chat" + (selected ? " has-selection" : "")}>
         <section className="chat-list" aria-label="Lista de conversas">
           <TextField

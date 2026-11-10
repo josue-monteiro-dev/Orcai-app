@@ -8,15 +8,26 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  IconButton,
+  Menu,
   MenuItem,
   Paper,
   Stack,
   Switch,
   Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TablePagination,
+  TableRow,
   Tabs,
   TextField,
+  Tooltip,
 } from "@mui/material";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { EditOutlined, MoreVertOutlined } from "@mui/icons-material";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { money } from "./format";
 import { legalTitles, type LegalCode, type LegalDocument } from "./Legal";
@@ -27,6 +38,7 @@ type PlanRow = {
   description: string;
   badge: string | null;
   monthlyPrice: number;
+  annualDiscountPercent: number;
   monthlyAiMessages: number;
   monthlyAgentConversations: number;
   monthlyWhatsAppMessages: number;
@@ -59,6 +71,7 @@ type Platform = {
   agentMaxQuotesPerDay: number;
   agentKnowledgeEntries: number;
   usdToBrl: number;
+  paymentFeePercent: number;
 };
 type Usage = {
   plans: {
@@ -101,7 +114,14 @@ type AdminUser = {
   lastAccessAt: string | null;
   businessId: string | null;
   businessName: string | null;
+  businessDocument: string | null;
+  businessEmail: string | null;
+  businessPhone: string | null;
+  businessWhatsApp: string | null;
+  businessAddress: string | null;
   planCode: string | null;
+  trialEndsAt: string | null;
+  paidThrough: string | null;
   customers: number;
   quotes: number;
 };
@@ -116,6 +136,7 @@ const date = (value: string | null) =>
   value ? new Date(value).toLocaleDateString("pt-BR") : "nunca";
 const tabs = [
   ["users", "Usuários"],
+  ["metrics", "Indicadores"],
   ["usage", "Uso e custo"],
   ["plans", "Planos"],
   ["models", "Modelos de IA"],
@@ -155,6 +176,7 @@ export default function Admin() {
         ))}
       </Tabs>
       {tab === "users" && <UsersTab />}
+      {tab === "metrics" && <MetricsTab />}
       {tab === "usage" && <UsageTab />}
       {tab === "plans" && <PlansTab />}
       {tab === "models" && <ModelsTab />}
@@ -164,16 +186,32 @@ export default function Admin() {
   );
 }
 
+/** Same rule as the API: no trial date means no limit; otherwise the later of trial end and paid period plus 3 days. */
+function AccessChip({ user }: { user: AdminUser }) {
+  if (!user.trialEndsAt) return <Chip size="small" color="success" label="Sem prazo" />;
+  const now = Date.now();
+  const paid = user.paidThrough ? new Date(user.paidThrough).getTime() : 0;
+  const trial = new Date(user.trialEndsAt).getTime();
+  if (paid > now) return <Chip size="small" color="success" label={`Pago até ${date(user.paidThrough)}`} />;
+  if (trial > now) return <Chip size="small" color="primary" label={`Teste até ${date(user.trialEndsAt)}`} />;
+  if (paid + 3 * 24 * 60 * 60 * 1000 > now) return <Chip size="small" color="warning" label="Pagamento em atraso" />;
+  return <Chip size="small" color="warning" label="Acesso vencido" />;
+}
+
 function UsersTab() {
   const cache = useQueryClient();
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
   const [confirming, setConfirming] = useState<AdminUser | null>(null);
+  const [editing, setEditing] = useState<AdminUser | null>(null);
+  const [actions, setActions] = useState<{ anchor: HTMLElement; user: AdminUser } | null>(null);
   const term = useDeferredValue(search.trim());
   const users = useQuery({
-    queryKey: ["admin", "users", term, page],
+    queryKey: ["admin", "users", term, page, pageSize],
     queryFn: () =>
-      api<UsersPage>(`/admin/users?search=${encodeURIComponent(term)}&page=${page}`),
+      api<UsersPage>(`/admin/users?search=${encodeURIComponent(term)}&page=${page + 1}&pageSize=${pageSize}`),
+    placeholderData: keepPreviousData,
   });
   const plans = usePlans();
   const setPlan = useMutation({
@@ -183,6 +221,14 @@ function UsersTab() {
         body: json({ planCode }),
       }),
     onSuccess: () => void cache.invalidateQueries({ queryKey: ["admin"] }),
+  });
+  const setAccess = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "trial" | "unlimited" }) =>
+      api(`/admin/businesses/${id}/access`, {
+        method: "PUT",
+        body: json({ action }),
+      }),
+    onSuccess: () => void cache.invalidateQueries({ queryKey: ["admin", "users"] }),
   });
   const setBlocked = useMutation({
     mutationFn: ({ id, blocked }: { id: string; blocked: boolean }) =>
@@ -195,7 +241,8 @@ function UsersTab() {
       void cache.invalidateQueries({ queryKey: ["admin", "users"] });
     },
   });
-  const pages = users.data ? Math.ceil(users.data.total / users.data.pageSize) : 1;
+  const rows = users.data?.items ?? [];
+  const closeActions = () => setActions(null);
   return (
     <Stack spacing={2}>
       <TextField
@@ -204,89 +251,175 @@ function UsersTab() {
         value={search}
         onChange={(e) => {
           setSearch(e.target.value);
-          setPage(1);
+          setPage(0);
         }}
         sx={{ maxWidth: 420 }}
       />
       {users.isPending && <p role="status">Carregando…</p>}
       {users.isError && <Alert severity="error">{users.error.message}</Alert>}
       {setPlan.isError && <Alert severity="error">{setPlan.error.message}</Alert>}
+      {setAccess.isError && <Alert severity="error">{setAccess.error.message}</Alert>}
       {users.data && (
         <p role="status">
           {users.data.total} usuário(s) encontrado(s) · {users.data.blocked} bloqueado(s) na plataforma
         </p>
       )}
-      {users.data?.items.map((user) => (
-        <Paper key={user.id} className="record-row crm-row" variant="outlined">
-          <div>
-            <h3>{user.name}</h3>
-            <p>
-              {user.email} · {user.businessName ?? "sem empresa"}
-            </p>
-            <p>
-              Cadastro em {date(user.createdAt)} · último acesso: {date(user.lastAccessAt)} ·{" "}
-              {user.customers} cliente(s) · {user.quotes} orçamento(s) ·{" "}
-              {user.usesGoogle ? "usa Google" : "usa senha"}
-            </p>
-            <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
-              <Chip
-                size="small"
-                color={user.isAdmin ? "primary" : "default"}
-                label={user.isAdmin ? "Admin geral" : "Usuário padrão"}
-              />
-              {user.blockedAt && (
-                <Chip size="small" color="error" label={`Bloqueado em ${date(user.blockedAt)}`} />
+      <Paper variant="outlined">
+        <TableContainer className="admin-grid">
+          <Table size="small" stickyHeader aria-label="Contas da plataforma">
+            <TableHead>
+              <TableRow>
+                <TableCell>Pessoa</TableCell>
+                <TableCell>Empresa</TableCell>
+                <TableCell>CPF/CNPJ</TableCell>
+                <TableCell>Contato da empresa</TableCell>
+                <TableCell>Endereço</TableCell>
+                <TableCell>Plano</TableCell>
+                <TableCell>Acesso</TableCell>
+                <TableCell>Situação</TableCell>
+                <TableCell align="right">Clientes</TableCell>
+                <TableCell align="right">Orçamentos</TableCell>
+                <TableCell>Cadastro</TableCell>
+                <TableCell>Último acesso</TableCell>
+                <TableCell align="right">Ações</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((user) => (
+                <TableRow key={user.id} hover>
+                  <TableCell>
+                    <strong>{user.name}</strong>
+                    <div className="admin-grid-sub">{user.email}</div>
+                    <div className="admin-grid-sub">{user.usesGoogle ? "Entra com Google" : "Entra com senha"}</div>
+                  </TableCell>
+                  <TableCell>{user.businessName ?? "sem empresa"}</TableCell>
+                  <TableCell>{user.businessDocument ?? "—"}</TableCell>
+                  <TableCell>
+                    <div>{user.businessEmail ?? "—"}</div>
+                    {user.businessWhatsApp && <div className="admin-grid-sub">WhatsApp {user.businessWhatsApp}</div>}
+                    {user.businessPhone && <div className="admin-grid-sub">Tel. {user.businessPhone}</div>}
+                  </TableCell>
+                  <TableCell className="admin-grid-address">{user.businessAddress ?? "—"}</TableCell>
+                  <TableCell>
+                    {user.businessId ? (
+                      <TextField
+                        select
+                        size="small"
+                        value={plans.data && user.planCode ? user.planCode : ""}
+                        disabled={setPlan.isPending}
+                        onChange={(e) => setPlan.mutate({ id: user.businessId!, planCode: e.target.value })}
+                        sx={{ minWidth: 130 }}
+                        slotProps={{ htmlInput: { "aria-label": "Plano de " + user.name } }}
+                      >
+                        {(plans.data ?? []).map((plan) => (
+                          <MenuItem key={plan.code} value={plan.code}>
+                            {plan.name}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell>{user.businessId ? <AccessChip user={user} /> : "—"}</TableCell>
+                  <TableCell>
+                    <Stack spacing={0.5} sx={{ alignItems: "flex-start" }}>
+                      <Chip
+                        size="small"
+                        color={user.isAdmin ? "primary" : "default"}
+                        label={user.isAdmin ? "Admin geral" : "Usuário padrão"}
+                      />
+                      {user.blockedAt && (
+                        <Chip size="small" color="error" label={`Bloqueado em ${date(user.blockedAt)}`} />
+                      )}
+                    </Stack>
+                  </TableCell>
+                  <TableCell align="right">{user.customers}</TableCell>
+                  <TableCell align="right">{user.quotes}</TableCell>
+                  <TableCell>{date(user.createdAt)}</TableCell>
+                  <TableCell>{date(user.lastAccessAt)}</TableCell>
+                  <TableCell align="right">
+                    <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
+                      <Tooltip title="Editar">
+                        <IconButton aria-label={"Editar " + user.name} onClick={() => setEditing(user)}>
+                          <EditOutlined fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      {!user.isAdmin && (
+                        <Tooltip title="Mais ações">
+                          <IconButton
+                            aria-label={"Mais ações para " + user.name}
+                            onClick={(event) => setActions({ anchor: event.currentTarget, user })}
+                          >
+                            <MoreVertOutlined fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </Stack>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {users.data && rows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={13}>Nenhuma conta encontrada.</TableCell>
+                </TableRow>
               )}
-            </Stack>
-          </div>
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-            {user.businessId && (
-              <TextField
-                select
-                size="small"
-                label="Plano"
-                value={plans.data && user.planCode ? user.planCode : ""}
-                disabled={setPlan.isPending}
-                onChange={(e) =>
-                  setPlan.mutate({ id: user.businessId!, planCode: e.target.value })
-                }
-                sx={{ minWidth: 150 }}
-                slotProps={{ htmlInput: { "aria-label": "Plano de " + user.name } }}
-              >
-                {(plans.data ?? []).map((plan) => (
-                  <MenuItem key={plan.code} value={plan.code}>
-                    {plan.name}
-                  </MenuItem>
-                ))}
-              </TextField>
-            )}
-            {!user.isAdmin && (
-              <Button
-                color={user.blockedAt ? "primary" : "error"}
-                onClick={() => {
-                  setBlocked.reset();
-                  setConfirming(user);
-                }}
-              >
-                {user.blockedAt ? "Desbloquear" : "Bloquear"}
-              </Button>
-            )}
-          </Stack>
-        </Paper>
-      ))}
-      {pages > 1 && (
-        <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
-          <Button disabled={page <= 1} onClick={() => setPage(page - 1)}>
-            Anterior
-          </Button>
-          <span>
-            Página {page} de {pages}
-          </span>
-          <Button disabled={page >= pages} onClick={() => setPage(page + 1)}>
-            Próxima
-          </Button>
-        </Stack>
-      )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <TablePagination
+          component="div"
+          count={users.data?.total ?? 0}
+          page={users.data && page * pageSize >= users.data.total && page > 0 ? 0 : page}
+          onPageChange={(_, next) => setPage(next)}
+          rowsPerPage={pageSize}
+          rowsPerPageOptions={[10, 25, 50, 100]}
+          onRowsPerPageChange={(e) => {
+            setPageSize(Number(e.target.value));
+            setPage(0);
+          }}
+          labelRowsPerPage="Por página"
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count}`}
+          getItemAriaLabel={(type) => (type === "next" ? "Próxima página" : type === "previous" ? "Página anterior" : type === "first" ? "Primeira página" : "Última página")}
+        />
+      </Paper>
+      <Menu anchorEl={actions?.anchor} open={!!actions} onClose={closeActions}>
+        {actions?.user.businessId && (
+          <MenuItem
+            disabled={setAccess.isPending}
+            onClick={() => {
+              setAccess.mutate({ id: actions.user.businessId!, action: "trial" });
+              closeActions();
+            }}
+          >
+            Dar 7 dias de teste
+          </MenuItem>
+        )}
+        {actions?.user.businessId && actions.user.trialEndsAt && (
+          <MenuItem
+            disabled={setAccess.isPending}
+            onClick={() => {
+              setAccess.mutate({ id: actions.user.businessId!, action: "unlimited" });
+              closeActions();
+            }}
+          >
+            Liberar sem prazo
+          </MenuItem>
+        )}
+        {actions && (
+          <MenuItem
+            sx={{ color: actions.user.blockedAt ? undefined : "error.main" }}
+            onClick={() => {
+              setBlocked.reset();
+              setConfirming(actions.user);
+              closeActions();
+            }}
+          >
+            {actions.user.blockedAt ? "Desbloquear" : "Bloquear"}
+          </MenuItem>
+        )}
+      </Menu>
+      {editing && <AccountDialog key={editing.id} user={editing} onClose={() => setEditing(null)} />}
       <Dialog open={!!confirming} onClose={() => setConfirming(null)}>
         <DialogTitle>
           {confirming?.blockedAt ? "Desbloquear" : "Bloquear"} {confirming?.name}?
@@ -323,6 +456,123 @@ function UsersTab() {
         </DialogActions>
       </Dialog>
     </Stack>
+  );
+}
+
+/** Person and business data of one account. The owner's e-mail cannot change: it is what makes the account admin. */
+function AccountDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const cache = useQueryClient();
+  const [form, setForm] = useState({
+    name: user.name,
+    email: user.email,
+    businessName: user.businessName ?? "",
+    document: user.businessDocument ?? "",
+    businessEmail: user.businessEmail ?? "",
+    phone: user.businessPhone ?? "",
+    whatsApp: user.businessWhatsApp ?? "",
+    address: user.businessAddress ?? "",
+  });
+  const save = useMutation({
+    mutationFn: () => api(`/admin/users/${user.id}`, { method: "PUT", body: json(form) }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: ["admin", "users"] });
+      onClose();
+    },
+  });
+  const field = (key: keyof typeof form, label: string, extra?: { type?: string; disabled?: boolean; helperText?: string; multiline?: boolean }) => (
+    <TextField
+      label={label}
+      value={form[key]}
+      onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+      type={extra?.type}
+      disabled={extra?.disabled}
+      helperText={extra?.helperText}
+      multiline={extra?.multiline}
+      minRows={extra?.multiline ? 2 : undefined}
+    />
+  );
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate();
+  };
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <form onSubmit={submit}>
+        <DialogTitle>Editar {user.name}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <strong>Pessoa</strong>
+            {field("name", "Nome")}
+            {field("email", "E-mail de acesso", {
+              type: "email",
+              disabled: user.isAdmin,
+              helperText: user.isAdmin ? "O e-mail do admin geral não pode ser alterado." : "É o e-mail usado para entrar.",
+            })}
+            {user.businessId && (
+              <>
+                <strong>Empresa</strong>
+                {field("businessName", "Nome da empresa")}
+                {field("document", "CPF/CNPJ")}
+                {field("businessEmail", "E-mail da empresa", { type: "email" })}
+                {field("whatsApp", "WhatsApp")}
+                {field("phone", "Telefone")}
+                {field("address", "Endereço", { multiline: true })}
+              </>
+            )}
+            {save.isError && <Alert severity="error">{save.error.message}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>Cancelar</Button>
+          <Button type="submit" variant="contained" disabled={save.isPending}>
+            {save.isPending ? "Salvando…" : "Salvar"}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
+type Metrics = {
+  businesses: number;
+  paying: number;
+  mrr: number;
+  arr: number;
+  trialsActive: number;
+  signupsLast30Days: number;
+  newPayingLast30Days: number;
+  trialsEndedLast90Days: number;
+  trialConversion: number;
+  churnedLast30Days: number;
+  referred: number;
+  referralRewards: number;
+};
+
+/** The platform's numbers: revenue, the trial funnel, cancellations and referrals. The owner's own business is left out. */
+function MetricsTab() {
+  const metrics = useQuery({ queryKey: ["admin", "metrics"], queryFn: () => api<Metrics>("/admin/metrics") });
+  if (metrics.isPending) return <p role="status">Carregando…</p>;
+  if (metrics.isError) return <Alert severity="error">{metrics.error.message}</Alert>;
+  const m = metrics.data;
+  const tiles: [string, string, string][] = [
+    ["Receita recorrente mensal", money(m.mrr), `${money(m.arr)} por ano`],
+    ["Empresas pagantes", String(m.paying), `de ${m.businesses} cadastradas`],
+    ["Em teste grátis agora", String(m.trialsActive), `${m.signupsLast30Days} cadastro(s) nos últimos 30 dias`],
+    ["Conversão do teste", `${m.trialConversion.toLocaleString("pt-BR")}%`, `dos ${m.trialsEndedLast90Days} teste(s) encerrados em 90 dias`],
+    ["Novos pagantes", String(m.newPayingLast30Days), "primeiro pagamento nos últimos 30 dias"],
+    ["Cancelamentos", String(m.churnedLast30Days), "período pago encerrado sem renovar, 30 dias"],
+    ["Indicações", String(m.referred), `${m.referralRewards} mês(es) grátis concedido(s)`],
+  ];
+  return (
+    <div className="admin-metrics">
+      {tiles.map(([label, value, note]) => (
+        <Paper key={label} variant="outlined" className="admin-metric">
+          <span>{label}</span>
+          <strong>{value}</strong>
+          <small>{note}</small>
+        </Paper>
+      ))}
+    </div>
   );
 }
 
@@ -415,6 +665,7 @@ const emptyPlan: PlanRow = {
   description: "",
   badge: null,
   monthlyPrice: 0,
+  annualDiscountPercent: 0,
   monthlyAiMessages: 0,
   monthlyAgentConversations: 0,
   monthlyWhatsAppMessages: 0,
@@ -570,6 +821,13 @@ function PlanDialog({
             onChange={(e) => set("badge", e.target.value || null)}
           />
           {number("monthlyPrice", "Preço mensal (R$)")}
+          {number(
+            "annualDiscountPercent",
+            "Desconto no plano anual (%)",
+            form.annualDiscountPercent > 0
+              ? `12 meses por ${money(Math.round(form.monthlyPrice * 12 * (100 - form.annualDiscountPercent)) / 100)}. Use 0 para não oferecer plano anual.`
+              : "Use 0 para não oferecer plano anual.",
+          )}
           {number("monthlyAiMessages", "Mensagens com IA por mês")}
           {modelSelect("messageModelId", "Modelo das mensagens")}
           <FormControlLabel
@@ -863,6 +1121,7 @@ function PlatformForm({ initial }: { initial: Platform }) {
         <div className="config-grid">
           {text("whatsAppGraphApiVersion", "Versão da API da Meta", "Exemplo: v00.0. Vazio bloqueia a conexão.", 1)}
           {number("usdToBrl", "Dólar para real", "Usado só nos relatórios de custo.")}
+          {number("paymentFeePercent", "Taxa da plataforma nos pagamentos pelo link (%)", "Sobre o valor líquido, depois da taxa do Asaas. 0 a 20%.")}
         </div>
         <Alert severity="info">
           Chaves e segredos não ficam aqui: continuam em variáveis de ambiente do

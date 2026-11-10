@@ -21,7 +21,7 @@ test("root opens login and registration remains available", async ({
     page.getByRole("heading", { name: "Bom ter você de volta." }),
   ).toBeVisible();
   await page.goto("/");
-  await page.getByRole("link", { name: "Comece agora", exact: true }).click();
+  await page.getByRole("link", { name: "Teste grátis por 7 dias", exact: true }).click();
   await page.getByRole("button", { name: "Criar minha conta" }).click();
   await expect(page.getByText("Informe um e-mail válido.")).toBeVisible();
   await page.screenshot({
@@ -98,7 +98,11 @@ test("authenticated profile flow with API fixtures, logout and protected routes"
     path: "test-results/workspace-desktop.png",
     fullPage: true,
   });
-  await page.getByRole("link", { name: "Configurar empresa" }).click();
+  // Settings live only in the account menu at the top.
+  await expect(page.locator(".workspace aside").getByRole("link", { name: "Configurações" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Abrir menu do perfil" }).click();
+  await page.getByRole("menuitem", { name: "Configurações" }).click();
+  await expect(page).toHaveURL(/\/app\/settings$/);
   await page
     .getByRole("textbox", { name: "Nome da empresa" })
     .fill("Studio Atualizado");
@@ -114,8 +118,10 @@ test("authenticated profile flow with API fixtures, logout and protected routes"
     path: "test-results/settings-mobile.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "Abrir menu" }).click();
-  await page.getByRole("button", { name: "Sair", exact: true }).click();
+  // Signing out is in the account menu at the top, as in ClinicOS.
+  await page.getByRole("button", { name: "Abrir menu do perfil" }).click();
+  await expect(page.getByRole("menu").getByText("Studio Atualizado")).toBeVisible();
+  await page.getByRole("menuitem", { name: "Sair" }).click();
   await expect(page).toHaveURL(/login/);
 });
 
@@ -270,6 +276,71 @@ test("agent plan: connection form keeps the token write-only", async ({ page }) 
   await page.screenshot({ path: "test-results/ai-plan-desktop.png", fullPage: true });
 });
 
+test("annual agent plan: switch shows the yearly price and starts an annual checkout", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/plan", (route) =>
+    route.fulfill({ json: { ...agentPlan, planCode: "essential", planName: "Essencial", includesAgent: false, monthlyPrice: 24.9, connection: null, upgrade: { name: "Agente", monthlyPrice: 79.9 } } }),
+  );
+  await page.route("**/api/billing", (route) =>
+    route.fulfill({
+      json: {
+        checkoutAvailable: true, planCode: "essential", trialEndsAt: new Date(Date.now() + 5 * 86400000).toISOString(), paidThrough: null,
+        accessUntil: null, unlimited: false, expired: false, onTrial: true, recurringPlanCode: null, recurringMonths: null, canRenewPix: true, pending: null,
+        plans: [
+          { code: "essential", name: "Essencial", monthlyPrice: 24.9, includesAgent: false, annualPrice: null, annualDiscountPercent: 0 },
+          { code: "agent", name: "Agente", monthlyPrice: 79.9, includesAgent: true, annualPrice: 862.92, annualDiscountPercent: 10 },
+        ],
+      },
+    }),
+  );
+  let started: Record<string, unknown> = {};
+  await page.route("**/api/billing/checkout", async (route) => {
+    started = route.request().postDataJSON();
+    await route.fulfill({ status: 409, json: { detail: "Teste: checkout não aberto." } });
+  });
+  await page.goto("/app/plan");
+  await expect(page.getByRole("button", { name: "Assinar no cartão" })).toHaveCount(2);
+
+  await page.getByRole("button", { name: "Anual · 10% off" }).click();
+  // Only the plan with the discount stays, priced per year.
+  await expect(page.getByText(/R\$\s862,92\/ano/)).toBeVisible();
+  await expect(page.getByText(/Equivale a R\$\s71,91\/mês · economia de R\$\s95,88 por ano/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Assinar anual no cartão" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Pagar 1 ano no Pix" }).click();
+  await expect(page.getByText("Teste: checkout não aberto.")).toBeVisible();
+  expect(started).toEqual({ planCode: "agent", method: "pix", period: "annual" });
+});
+
+test("right of withdrawal: within 7 days the purchase can be undone with a refund", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/plan", (route) => route.fulfill({ json: agentPlan }));
+  let withdrawn = false;
+  const overview = () => ({
+    checkoutAvailable: true, planCode: "agent", trialEndsAt: "2026-11-01T00:00:00Z", paidThrough: withdrawn ? null : "2027-11-09T03:00:00Z",
+    accessUntil: null, unlimited: false, expired: withdrawn, onTrial: false, recurringPlanCode: withdrawn ? null : "agent", recurringMonths: withdrawn ? null : 12,
+    canRenewPix: false, pending: null,
+    withdrawal: withdrawn ? null : { until: "2026-11-17T03:00:00Z", amount: 862.92, planCode: "agent", months: 12 },
+    plans: [{ code: "agent", name: "Agente", monthlyPrice: 79.9, includesAgent: true, annualPrice: 862.92, annualDiscountPercent: 10 }],
+  });
+  await page.route("**/api/billing", (route) => route.fulfill({ json: overview() }));
+  await page.route("**/api/billing/withdraw", async (route) => {
+    withdrawn = true;
+    await route.fulfill({ status: 204, body: "" });
+  });
+  await page.goto("/app/plan");
+  await expect(page.getByText(/Direito de arrependimento: até 16\/11\/2026 .* R\$\s862,92/)).toBeVisible();
+  let question = "";
+  page.once("dialog", (dialog) => {
+    question = dialog.message();
+    void dialog.accept();
+  });
+  await page.getByRole("button", { name: "Desistir da compra" }).click();
+  await expect(page.getByText("Compra cancelada e reembolso solicitado.", { exact: false })).toBeVisible();
+  expect(question).toContain("a renovação automática é cancelada");
+  expect(withdrawn).toBe(true);
+  await expect(page.getByRole("button", { name: "Desistir da compra" })).toHaveCount(0);
+});
+
 test("essential plan: no connection form", async ({ page }) => {
   await signedIn(page);
   await page.route("**/api/plan", (route) =>
@@ -281,6 +352,30 @@ test("essential plan: no connection form", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Plano com agente" })).toBeVisible();
   await expect(page.getByText("WhatsApp da empresa")).toHaveCount(0);
   await expect(page.getByText("Conversas atendidas pelo agente")).toHaveCount(0);
+});
+
+test("essential plan: records notes and sees the agent as an extra", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/plan", (route) =>
+    route.fulfill({ json: { ...agentPlan, planCode: "essential", planName: "Essencial", includesAgent: false, monthlyPrice: 24.9, connection: null, upgrade: { name: "Agente", monthlyPrice: 79.9 } } }),
+  );
+  await page.route("**/api/customers", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/conversations?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/conversations/c1", (route) =>
+    route.fulfill({ json: { customer: { id: "c1", name: "Ana", phone: null, whatsApp: null, email: null }, whatsApp: { connected: false, agentEnabled: false, agentPaused: false, pauseReason: null, windowOpen: false, quotaReached: false }, messages: [] } }),
+  );
+  let posted = "";
+  await page.route("**/api/conversations/c1/messages", (route) => {
+    posted = route.request().postDataJSON().direction;
+    return route.fulfill({ status: 201, json: { id: "n1", direction: "Note", channel: "Other", text: "Ligar amanhã", occurredAt: new Date().toISOString(), quoteId: null, isAgent: false } });
+  });
+  await page.goto("/app/conversations?customer=c1");
+  await expect(page.getByText(/Com o plano Agente, de R\$\s79,90 por mês/)).toBeVisible();
+  await page.getByRole("button", { name: "Nota" }).click();
+  await page.getByRole("textbox").last().fill("Ligar amanhã");
+  await page.getByRole("button", { name: /^Registrar/ }).click();
+  await expect.poll(() => posted).toBe("Note");
+  await expect(page.getByText("Agente atendendo")).toHaveCount(0);
 });
 
 test("agent plan: person sends by API and controls the agent", async ({ page }) => {
@@ -509,6 +604,119 @@ test("public link: cancelled quote cannot be answered and the PDF is offered", a
   await expect(page.getByRole("link", { name: "Baixar PDF" })).toHaveAttribute("href", "/api/public/quotes/" + token + "/pdf");
 });
 
+test("growth: sign-up sends the trade and the referral code from the link", async ({ page }) => {
+  let body: Record<string, unknown> = {};
+  await page.route("**/api/auth/refresh", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.route("**/api/auth/register", async (route) => {
+    body = route.request().postDataJSON();
+    await route.fulfill({ status: 409, json: { detail: "Teste: cadastro não concluído." } });
+  });
+  await page.goto("/?ref=abcd2345");
+  await page.goto("/register");
+  await page.getByRole("textbox", { name: "Seu nome", exact: true }).fill("Ana");
+  await page.getByRole("textbox", { name: "Nome da empresa" }).fill("Luz Elétrica");
+  await page.getByRole("combobox", { name: "Área de atuação" }).click();
+  await page.getByRole("option", { name: "Elétrica" }).click();
+  await expect(page.getByText("Sua conta já começa com os serviços mais comuns da área")).toBeVisible();
+  await page.getByRole("textbox", { name: "E-mail", exact: true }).fill("ana@example.com");
+  await page.getByLabel("Senha", { exact: true }).fill("uma-senha-segura-2026");
+  await page.getByRole("button", { name: "Criar minha conta" }).click();
+  await expect(page.getByText("Teste: cadastro não concluído.")).toBeVisible();
+  expect(body).toMatchObject({ businessName: "Luz Elétrica", segment: "eletrica", referralCode: "ABCD2345" });
+});
+
+test("growth: the public quote invites with the sender's referral link", async ({ page }) => {
+  const token = "e".repeat(64);
+  await page.route("**/api/public/quotes/" + token, (route) =>
+    route.fulfill({ json: { number: "ORC-000005", customerName: "Maria", business: { name: "Studio", referralCode: "ABCD2345" }, issueDate: "2026-11-01", expirationDate: "2030-01-01", status: "Sent", subtotal: 500, discount: 0, total: 500, items: [{ description: "Serviço", quantity: 1, unitPrice: 500, discount: 0, total: 500 }] } }),
+  );
+  await page.goto("/q/" + token);
+  await expect(page.getByText("Orçamento feito com Orçaí.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Crie os seus orçamentos grátis" })).toHaveAttribute("href", "/?ref=ABCD2345");
+});
+
+test("growth: the plan page shares the referral link and shows the free month", async ({ page }) => {
+  await signedIn(page);
+  await page.route("**/api/plan", (route) => route.fulfill({ json: agentPlan }));
+  const bonus = new Date(Date.now() + 20 * 86400000).toISOString();
+  await page.route("**/api/billing", (route) => route.fulfill({ json: {
+    checkoutAvailable: true, planCode: "agent", trialEndsAt: "2026-11-01T00:00:00Z", paidThrough: null, bonusUntil: bonus, accessUntil: bonus,
+    unlimited: false, expired: false, onTrial: false, recurringPlanCode: null, recurringMonths: null, canRenewPix: true, pending: null, withdrawal: null,
+    plans: [{ code: "agent", name: "Agente", monthlyPrice: 79.9, includesAgent: true, annualPrice: 862.92, annualDiscountPercent: 10 }],
+  } }));
+  await page.route("**/api/referral", (route) => route.fulfill({ json: { code: "XYZ98765", referred: 2, rewarded: 1, bonusUntil: bonus, rewardMonths: 1, withdrawalDays: 7 } }));
+  await page.goto("/app/plan");
+  await expect(page.getByRole("heading", { name: "Indique e ganhe 1 mês grátis" })).toBeVisible();
+  await expect(page.getByLabel("Seu link de indicação")).toHaveValue(/\/\?ref=XYZ98765$/);
+  const share = await page.getByRole("link", { name: "Enviar no WhatsApp" }).getAttribute("href");
+  expect(decodeURIComponent(share!)).toContain("/?ref=XYZ98765");
+  await expect(page.getByText("2 empresa(s) cadastrada(s) pela sua indicação · 1 mês(es) grátis ganho(s)")).toBeVisible();
+  await expect(page.getByText("Você ganhou acesso grátis por indicação até")).toBeVisible();
+});
+
+test("administration: indicators show revenue, funnel and referrals", async ({ page }) => {
+  await signedIn(page, true);
+  await page.route("**/api/admin/plans", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/admin/users?**", (route) => route.fulfill({ json: { total: 0, blocked: 0, page: 1, pageSize: 25, items: [] } }));
+  await page.route("**/api/admin/metrics", (route) => route.fulfill({ json: {
+    businesses: 12, paying: 3, mrr: 184.7, arr: 2216.4, trialsActive: 4, signupsLast30Days: 6, newPayingLast30Days: 2,
+    trialsEndedLast90Days: 5, trialConversion: 40, churnedLast30Days: 1, referred: 2, referralRewards: 1,
+  } }));
+  await page.goto("/app/admin");
+  await page.getByRole("tab", { name: "Indicadores" }).click();
+  await expect(page.getByText("Receita recorrente mensal")).toBeVisible();
+  await expect(page.getByText(/^R\$\s184,70$/)).toBeVisible();
+  await expect(page.getByText("40%")).toBeVisible();
+  await expect(page.getByText("de 12 cadastradas")).toBeVisible();
+});
+
+test("quote payment: an approved quote is paid through the Asaas page", async ({ page }) => {
+  const token = "f".repeat(64);
+  let paid = false;
+  await page.route("**/api/public/quotes/" + token, (route) =>
+    route.fulfill({ json: { number: "ORC-000006", customerName: "Maria", business: { name: "Clima Bebedouro", referralCode: "ABCD2345" }, issueDate: "2026-11-01", expirationDate: "2030-01-01", status: "Approved", canPay: !paid, paid, subtotal: 350, discount: 0, total: 350, items: [{ description: "Instalação", quantity: 1, unitPrice: 350, discount: 0, total: 350 }] } }),
+  );
+  await page.route("**/api/public/quotes/" + token + "/pay", (route) => route.fulfill({ json: { url: "https://sandbox.asaas.com/checkoutSession/show?id=abc" } }));
+  await page.route("https://sandbox.asaas.com/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Asaas checkout</h1>" }));
+  await page.goto("/q/" + token);
+  await expect(page.getByText("Você já pode pagar pelo Pix ou no cartão.")).toBeVisible();
+  await expect(page.getByText("O valor vai direto para Clima Bebedouro.")).toBeVisible();
+  await page.getByRole("button", { name: "Pagar agora" }).click();
+  await expect(page).toHaveURL(/sandbox\.asaas\.com\/checkoutSession/);
+
+  paid = true;
+  await page.goto("/q/" + token);
+  await expect(page.getByText("Orçamento aprovado e pago. Obrigado!")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pagar agora" })).toHaveCount(0);
+});
+
+test("quote payment: the business opens its receiving account and sends the documents", async ({ page }) => {
+  await signedIn(page);
+  await page.unroute("**/api/business");
+  await page.route("**/api/business", (route) => route.fulfill({ json: { id: "b1", name: "Clima Bebedouro", document: "12.345.678/0001-90", email: "contato@clima.com", whatsApp: "17999990000" } }));
+  let account: unknown = null;
+  let sent: Record<string, unknown> = {};
+  await page.route("**/api/payments/account", async (route) => {
+    if (route.request().method() === "POST") {
+      sent = route.request().postDataJSON();
+      account = { status: "Pending", documentLinks: ["https://sandbox.asaas.com/onboarding/docs"], checkedAt: null };
+    }
+    await route.fulfill({ json: { available: true, account } });
+  });
+  await page.goto("/app/settings");
+  await expect(page.getByRole("heading", { name: "Receber pagamentos pelo link" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Tipo de empresa" })).toBeVisible();
+  await page.getByLabel("CEP").fill("14700-000");
+  await page.getByLabel("Rua").fill("Rua A");
+  await page.getByLabel("Número").fill("10");
+  await page.getByLabel("Bairro").fill("Centro");
+  await page.getByLabel("Faturamento mensal (R$)").fill("8.000,00");
+  await page.getByRole("button", { name: "Criar conta de recebimento" }).click();
+  await expect(page.getByText("Em análise", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Enviar documentos" })).toHaveAttribute("href", "https://sandbox.asaas.com/onboarding/docs");
+  expect(sent).toMatchObject({ name: "Clima Bebedouro", cpfCnpj: "12.345.678/0001-90", companyType: "MEI", birthDate: null, mobilePhone: "17999990000", postalCode: "14700-000", incomeValue: 8000 });
+});
+
 const googleToken = (email: string) =>
   `h.${Buffer.from(JSON.stringify({ email })).toString("base64url")}.s`;
 const stubGoogle = async (page: Page) => {
@@ -571,42 +779,72 @@ test("Google sign-up only asks for the business name", async ({ page }) => {
   expect(body).toEqual({ credential, businessName: "Studio Novo" });
 });
 
-test("administration: lists users with their profile, blocks a standard user, never the admin", async ({ page }) => {
+test("administration: grid shows every account field, edits, paginates and blocks only standard users", async ({ page }) => {
   await signedIn(page, true);
   await page.route("**/api/admin/plans", (route) => route.fulfill({ json: [
     { code: "essential", name: "Essencial" },
     { code: "agent", name: "Agente" },
   ] }));
-  const person = (over: object) => ({ blockedAt: null, createdAt: "2026-11-01T12:00:00Z", usesGoogle: false, lastAccessAt: null, customers: 2, quotes: 3, planCode: "essential", ...over });
+  const person = (over: object) => ({ blockedAt: null, createdAt: "2026-11-01T12:00:00Z", usesGoogle: false, lastAccessAt: null, customers: 2, quotes: 3, planCode: "essential",
+    businessDocument: null, businessEmail: null, businessPhone: null, businessWhatsApp: null, businessAddress: null, ...over });
   const users = [
     person({ id: "u1", name: "Josue", email: "eaglejosue@gmail.com", isAdmin: true, businessId: "b1", businessName: "Orcai", usesGoogle: true }),
-    person({ id: "u2", name: "Maria", email: "maria@example.com", isAdmin: false, businessId: "b2", businessName: "Studio Maria" }),
+    person({ id: "u2", name: "Maria", email: "maria@example.com", isAdmin: false, businessId: "b2", businessName: "Studio Maria",
+      businessDocument: "12.345.678/0001-90", businessWhatsApp: "17999990000", businessAddress: "Rua A, 10 - Bebedouro/SP" }),
   ];
-  const searches: string[] = [];
+  const requests: URLSearchParams[] = [];
   await page.route("**/api/admin/users?**", (route) => {
-    const term = new URL(route.request().url()).searchParams.get("search") ?? "";
-    searches.push(term);
-    return route.fulfill({ json: { total: users.length, blocked: 0, page: 1, pageSize: 30, items: users } });
+    const query = new URL(route.request().url()).searchParams;
+    requests.push(query);
+    return route.fulfill({ json: { total: 60, blocked: 0, page: Number(query.get("page")), pageSize: Number(query.get("pageSize")), items: users } });
   });
-  let block: { url: string; body: unknown } | undefined;
+  let edited: unknown;
+  await page.route("**/api/admin/users/u2", async (route) => {
+    edited = route.request().postDataJSON();
+    await route.fulfill({ json: { id: "u2" } });
+  });
+  let block: unknown;
   await page.route("**/api/admin/users/u2/block", async (route) => {
-    block = { url: route.request().url(), body: route.request().postDataJSON() };
+    block = route.request().postDataJSON();
     await route.fulfill({ json: {} });
   });
   await page.goto("/app/admin");
-  await expect(page.getByText("Admin geral")).toBeVisible();
-  await expect(page.getByText("Usuário padrão")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Bloquear" })).toHaveCount(1);
+  const grid = page.getByRole("table", { name: "Contas da plataforma" });
+  await expect(grid.getByText("Admin geral")).toBeVisible();
+  await expect(grid.getByText("12.345.678/0001-90")).toBeVisible();
+  await expect(grid.getByText("WhatsApp 17999990000")).toBeVisible();
+  await expect(grid.getByText("Rua A, 10 - Bebedouro/SP")).toBeVisible();
+  // The admin can be edited but has no block action.
+  await expect(page.getByRole("button", { name: "Mais ações para Josue" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Editar Josue" })).toBeVisible();
+
+  // Pagination asks the API for the next page and for another page size.
+  await expect(page.getByText("1–25 de 60")).toBeVisible();
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  await expect.poll(() => requests.at(-1)?.get("page")).toBe("2");
+  await page.getByRole("combobox", { name: /Por página/ }).click();
+  await page.getByRole("option", { name: "50" }).click();
+  await expect.poll(() => [requests.at(-1)?.get("page"), requests.at(-1)?.get("pageSize")]).toEqual(["1", "50"]);
 
   await page.getByRole("textbox", { name: /Buscar/ }).fill("maria");
-  await expect.poll(() => searches.at(-1)).toBe("maria");
+  await expect.poll(() => requests.at(-1)?.get("search")).toBe("maria");
 
-  await page.getByRole("button", { name: "Bloquear" }).click();
-  await expect(page.getByRole("dialog")).toContainText("perde o acesso na hora");
+  await page.getByRole("button", { name: "Editar Maria" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Nome da empresa").fill("Clima Bebedouro");
+  await dialog.getByLabel("Telefone").fill("(17) 3342-0000");
   await page.screenshot({ path: "test-results/admin-users.png", fullPage: true });
+  await dialog.getByRole("button", { name: "Salvar" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(edited).toEqual({ name: "Maria", email: "maria@example.com", businessName: "Clima Bebedouro", document: "12.345.678/0001-90",
+    businessEmail: "", phone: "(17) 3342-0000", whatsApp: "17999990000", address: "Rua A, 10 - Bebedouro/SP" });
+
+  await page.getByRole("button", { name: "Mais ações para Maria" }).click();
+  await page.getByRole("menuitem", { name: "Bloquear" }).click();
+  await expect(page.getByRole("dialog")).toContainText("perde o acesso na hora");
   await page.getByRole("button", { name: "Confirmar" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(block?.body).toEqual({ blocked: true });
+  expect(block).toEqual({ blocked: true });
 });
 
 test("forgot password: the answer does not reveal the account and the link sets a new password", async ({ page }) => {
@@ -673,4 +911,33 @@ test("the theme choice applies at once and survives a reload", async ({ page }) 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.getByRole("button", { name: "Usar tema escuro" })).toBeVisible();
+});
+
+test("first steps guide opens once, walks the screens and reopens from the menu", async ({ page }) => {
+  await signedIn(page);
+  let marked = 0;
+  await page.route("**/api/business/onboarding-guide", async (route) => {
+    if (route.request().method() === "PUT") marked++;
+    await route.fulfill(route.request().method() === "PUT" ? { status: 204, body: "" } : { json: { hasSeen: marked > 0 } });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/app");
+  const guide = page.getByRole("dialog", { name: "Prepare seu Orçaí" });
+  await expect(guide.getByText("Complete o perfil da empresa")).toBeVisible();
+  expect(marked).toBe(1);
+  await guide.getByRole("button", { name: "Próximo" }).click();
+  await expect(guide.getByText("Cadastre seus produtos e serviços")).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/products$/);
+  await guide.getByRole("button", { name: "Minimizar primeiros passos" }).click();
+  await expect(guide).toBeHidden();
+  await page.getByRole("button", { name: /Retomar primeiros passos/ }).click();
+  await guide.getByRole("button", { name: "Fechar primeiros passos" }).click();
+  await expect(guide).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Abrir menu do perfil" })).toBeVisible();
+  await expect(guide).toBeHidden();
+  await page.getByRole("button", { name: "Abrir menu do perfil" }).click();
+  await page.getByRole("menuitem", { name: "Rever primeiros passos" }).click();
+  await expect(guide.getByText("Complete o perfil da empresa")).toBeVisible();
+  expect(marked).toBe(1);
 });

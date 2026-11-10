@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Orcai.Application;
 using Orcai.Domain;
@@ -128,7 +129,8 @@ public sealed class QuoteMessageService(IApplicationDbContext db, ICurrentTenant
         });
 }
 
-public sealed class AdminService(IApplicationDbContext db, ICurrentTenant tenant, IConfigProvider config, CacheInvalidation invalidation, INotificationContext notifications) : ServiceBase(notifications), IAdminService
+public sealed class AdminService(IApplicationDbContext db, ICurrentTenant tenant, IConfigProvider config, CacheInvalidation invalidation, INotificationContext notifications,
+    IValidator<AdminAccountRequest> accountValidator, PlatformClients platformClients) : ServiceBase(notifications), IAdminService
 {
     public Task<ServiceResult> Usage(DateOnly? month, CancellationToken ct) => Execute(async () =>
         {
@@ -183,11 +185,10 @@ public sealed class AdminService(IApplicationDbContext db, ICurrentTenant tenant
             });
         });
 
-    private const int UsersPageSize = 30;
-
-    public Task<ServiceResult> Users(string? search, int page, CancellationToken ct) => Execute(async () =>
+    public Task<ServiceResult> Users(string? search, int page, int pageSize, CancellationToken ct) => Execute(async () =>
         {
             page = Math.Max(page, 1);
+            pageSize = pageSize <= 0 ? 25 : Math.Clamp(pageSize, 10, 100);
             var term = search?.Trim().ToLower();
             // Cross-tenant by design: account data and counters only, never the content of a business.
             var query =
@@ -201,7 +202,7 @@ public sealed class AdminService(IApplicationDbContext db, ICurrentTenant tenant
             var blocked = await db.Users.CountAsync(x => x.BlockedAt != null, ct);
             var items = await query
                 .OrderByDescending(x => x.user.IsAdmin).ThenByDescending(x => x.user.CreatedAt)
-                .Skip((page - 1) * UsersPageSize).Take(UsersPageSize)
+                .Skip((page - 1) * pageSize).Take(pageSize)
                 .Select(x => new
                 {
                     x.user.Id,
@@ -214,13 +215,102 @@ public sealed class AdminService(IApplicationDbContext db, ICurrentTenant tenant
                     LastAccessAt = db.RefreshTokens.Where(t => t.UserId == x.user.Id).Max(t => (DateTime?)t.CreatedAt),
                     BusinessId = x.business == null ? (Guid?)null : x.business.Id,
                     BusinessName = x.business == null ? null : x.business.Name,
+                    BusinessDocument = x.business == null ? null : x.business.Document,
+                    BusinessEmail = x.business == null ? null : x.business.Email,
+                    BusinessPhone = x.business == null ? null : x.business.Phone,
+                    BusinessWhatsApp = x.business == null ? null : x.business.WhatsApp,
+                    BusinessAddress = x.business == null ? null : x.business.Address,
                     PlanCode = x.business == null ? null : x.business.PlanCode,
+                    TrialEndsAt = x.business == null ? null : x.business.TrialEndsAt,
+                    PaidThrough = x.business == null ? null : x.business.PaidThrough,
                     Customers = x.business == null ? 0 : db.Customers.IgnoreQueryFilters().Count(c => c.BusinessId == x.business.Id),
                     Quotes = x.business == null ? 0 : db.Quotes.IgnoreQueryFilters().Count(q => q.BusinessId == x.business.Id)
                 })
                 .ToListAsync(ct);
-            return Ok(new { Total = total, Blocked = blocked, Page = page, PageSize = UsersPageSize, Items = items });
+            return Ok(new { Total = total, Blocked = blocked, Page = page, PageSize = pageSize, Items = items });
         });
+
+    public Task<ServiceResult> UpdateAccount(Guid userId, AdminAccountRequest r, CancellationToken ct) => Execute(async () =>
+        {
+            if (!await Validate(accountValidator, r, ct)) return Invalid();
+            var user = await db.Users.SingleOrDefaultAsync(x => x.Id == userId, ct);
+            if (user is null) return NotFound();
+            var email = r.Email.Trim().ToLowerInvariant();
+            if (email != user.Email)
+            {
+                // The owner's e-mail is what makes the account admin; changing it would lock the platform out.
+                if (PlatformAdmin.Is(user.Email, platformClients.AdminEmail))
+                    return Reject("O e-mail do admin geral não pode ser alterado.", NotificationKind.Conflict, nameof(r.Email));
+                if (await db.Users.AnyAsync(x => x.Email == email && x.Id != userId, ct))
+                    return Reject("Este e-mail já é usado por outra conta.", NotificationKind.Conflict, nameof(r.Email));
+            }
+            user.Name = r.Name.Trim();
+            user.Email = email;
+
+            var businessId = await db.Businesses.IgnoreQueryFilters().Where(x => x.OwnerId == userId).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
+            if (businessId != null)
+            {
+                if (string.IsNullOrWhiteSpace(r.BusinessName)) return Reject("Informe o nome da empresa.", key: nameof(r.BusinessName));
+                tenant.BusinessId = businessId; // Scoped to this request: the write guard checks the business being edited.
+                var business = await db.Businesses.SingleAsync(ct);
+                business.Name = r.BusinessName.Trim();
+                business.Document = Clean(r.Document);
+                business.Email = Clean(r.BusinessEmail);
+                business.Phone = Clean(r.Phone);
+                business.WhatsApp = Clean(r.WhatsApp);
+                business.Address = Clean(r.Address);
+            }
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException)
+            {
+                return Reject("Este e-mail já é usado por outra conta.", NotificationKind.Conflict, nameof(r.Email));
+            }
+            return Ok(new { user.Id, user.Name, user.Email });
+        });
+
+    public Task<ServiceResult> Metrics(CancellationToken ct) => Execute(async () =>
+        {
+            var now = DateTime.UtcNow;
+            var month = now.AddDays(-30);
+            var adminEmail = platformClients.AdminEmail.Trim().ToLowerInvariant();
+            // The platform owner's own business is not a customer.
+            var businesses = await db.Businesses.IgnoreQueryFilters().AsNoTracking()
+                .Where(b => !db.Users.Any(u => u.Id == b.OwnerId && u.Email == adminEmail))
+                .Select(b => new { b.Id, b.CreatedAt, b.TrialEndsAt, b.PaidThrough, b.ReferredByBusinessId, b.ReferralRewardedAt })
+                .ToListAsync(ct);
+            var ids = businesses.Select(x => x.Id).ToList();
+            var paidPayments = await db.BillingPayments.IgnoreQueryFilters().AsNoTracking()
+                .Where(p => ids.Contains(p.BusinessId) && p.PaidAt != null && (p.Status == "CONFIRMED" || p.Status == "RECEIVED" || p.Status == "RECEIVED_IN_CASH"))
+                .Select(p => new { p.BusinessId, PaidAt = p.PaidAt!.Value, p.CheckoutId }).ToListAsync(ct);
+            var checkouts = await db.BillingCheckouts.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.BusinessId) && c.PaidAt != null)
+                .Select(c => new { c.Id, c.BusinessId, c.Amount, c.Months, PaidAt = c.PaidAt!.Value }).ToListAsync(ct);
+
+            var paying = businesses.Where(b => b.PaidThrough > now).ToList();
+            // Monthly value of each paying business: its latest purchase spread over the months it covers.
+            var mrr = paying.Sum(b => checkouts.Where(c => c.BusinessId == b.Id).OrderByDescending(c => c.PaidAt).Select(c => c.Amount / c.Months).FirstOrDefault());
+            var firstPaid = paidPayments.GroupBy(p => p.BusinessId).ToDictionary(g => g.Key, g => g.Min(p => p.PaidAt));
+            // Conversion of the trials that ended in the last 90 days.
+            var cohort = businesses.Where(b => b.TrialEndsAt is { } end && end <= now && end > now.AddDays(-90)).ToList();
+            var converted = cohort.Count(b => firstPaid.ContainsKey(b.Id));
+            return Ok(new
+            {
+                Businesses = businesses.Count,
+                Paying = paying.Count,
+                Mrr = decimal.Round(mrr, 2),
+                Arr = decimal.Round(mrr * 12, 2),
+                TrialsActive = businesses.Count(b => b.TrialEndsAt > now && b.PaidThrough == null),
+                SignupsLast30Days = businesses.Count(b => b.CreatedAt >= month),
+                NewPayingLast30Days = firstPaid.Count(x => x.Value >= month),
+                TrialsEndedLast90Days = cohort.Count,
+                TrialConversion = cohort.Count == 0 ? 0 : decimal.Round(100m * converted / cohort.Count, 1),
+                // Paid before and the paid period ended in the last 30 days without renewal.
+                ChurnedLast30Days = businesses.Count(b => b.PaidThrough is { } through && through <= now && through > month),
+                Referred = businesses.Count(b => b.ReferredByBusinessId != null),
+                ReferralRewards = businesses.Count(b => b.ReferralRewardedAt != null)
+            });
+        });
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public Task<ServiceResult> SetBlocked(Guid userId, UserBlockRequest r, CancellationToken ct) => Execute(async () =>
         {
@@ -241,6 +331,18 @@ public sealed class AdminService(IApplicationDbContext db, ICurrentTenant tenant
             await db.SaveChangesAsync(ct);
             await invalidation.Entry(CacheEntries.UserAccess(userId));
             return Ok(new { user.Id, user.BlockedAt });
+        });
+
+    public Task<ServiceResult> SetAccess(Guid businessId, BusinessAccessRequest r, CancellationToken ct) => Execute(async () =>
+        {
+            if (r.Action is not ("trial" or "unlimited")) return Reject("Ação inválida.", key: nameof(r.Action));
+            if (!await db.Businesses.IgnoreQueryFilters().AnyAsync(x => x.Id == businessId, ct)) return NotFound();
+            tenant.BusinessId = businessId; // Scoped to this request; the write guards validate against the target business.
+            var business = await db.Businesses.SingleAsync(ct);
+            business.TrialEndsAt = r.Action == "trial" ? DateTime.UtcNow.AddDays(BillingRules.TrialDays) : null;
+            await db.SaveChangesAsync(ct);
+            await invalidation.Entry(CacheEntries.UserAccess(business.OwnerId));
+            return Ok(new { business.Id, business.TrialEndsAt, business.PaidThrough });
         });
 
     public Task<ServiceResult> SetPlan(Guid businessId, BusinessPlanRequest r, CancellationToken ct) => Execute(async () =>

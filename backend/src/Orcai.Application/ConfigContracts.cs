@@ -11,9 +11,9 @@ public interface IConfigProvider
     Task<AiModel?> Model(Plan plan, AiFeature feature, CancellationToken ct);
 }
 
-public record PlanRequest(string Code, string Name, string? Description, string? Badge, decimal MonthlyPrice, int MonthlyAiMessages, int MonthlyAgentConversations, int MonthlyWhatsAppMessages, bool IncludesAgent, bool IsActive, int SortOrder, Guid? MessageModelId, Guid? AgentModelId);
+public record PlanRequest(string Code, string Name, string? Description, string? Badge, decimal MonthlyPrice, int MonthlyAiMessages, int MonthlyAgentConversations, int MonthlyWhatsAppMessages, bool IncludesAgent, bool IsActive, int SortOrder, Guid? MessageModelId, Guid? AgentModelId, int AnnualDiscountPercent = 0);
 public record AiModelRequest(string Model, string Label, decimal? InputPricePerMillionUsd, decimal? CachedInputPricePerMillionUsd, decimal? OutputPricePerMillionUsd, bool IsActive, int SortOrder);
-public record PlatformSettingsRequest(string QuoteMessagePrompt, string AgentPrompt, string HandoffMessage, string? WhatsAppGraphApiVersion, int AgentQuietSeconds, int AgentBurstWaitSeconds, int AgentHistorySize, int AgentCatalogSize, int AgentMaxAttempts, int AgentMaxQuotesPerDay, int AgentKnowledgeEntries, decimal UsdToBrl);
+public record PlatformSettingsRequest(string QuoteMessagePrompt, string AgentPrompt, string HandoffMessage, string? WhatsAppGraphApiVersion, int AgentQuietSeconds, int AgentBurstWaitSeconds, int AgentHistorySize, int AgentCatalogSize, int AgentMaxAttempts, int AgentMaxQuotesPerDay, int AgentKnowledgeEntries, decimal UsdToBrl, decimal PaymentFeePercent = 0);
 public record BusinessSettingsRequest(int DefaultQuoteValidityDays, string? DefaultQuoteNotes, string QuoteMessageTemplate, string AgentName, string AgentTone, int LeadStaleHours, int ReactivationNoResponseDays, int ReactivationLostWindowDays, int ReactivationReturnDays, int QuoteExpiringDays, int AppointmentReminderHours);
 public record KnowledgeRequest(string Title, string Content);
 
@@ -26,6 +26,7 @@ public sealed class PlanValidator : AbstractValidator<PlanRequest>
         RuleFor(x => x.Description).MaximumLength(500);
         RuleFor(x => x.Badge).MaximumLength(40);
         RuleFor(x => x.MonthlyPrice).InclusiveBetween(0, 999999m).PrecisionScale(18, 2, true);
+        RuleFor(x => x.AnnualDiscountPercent).InclusiveBetween(0, 50).WithMessage("Desconto anual: de 0 a 50%.");
         RuleFor(x => x.MonthlyAiMessages).InclusiveBetween(0, 1000000);
         RuleFor(x => x.MonthlyAgentConversations).InclusiveBetween(0, 1000000);
         // Meta bills service messages above 1,000 per month per number. The product promises no Meta charge.
@@ -47,6 +48,7 @@ public sealed class PlatformSettingsValidator : AbstractValidator<PlatformSettin
 {
     public PlatformSettingsValidator()
     {
+        RuleFor(x => x.PaymentFeePercent).InclusiveBetween(0, 20).WithMessage("Taxa sobre pagamentos: de 0 a 20%.");
         RuleFor(x => x.QuoteMessagePrompt).NotEmpty().MaximumLength(8000);
         RuleFor(x => x.AgentPrompt).NotEmpty().MaximumLength(8000);
         RuleFor(x => x.HandoffMessage).NotEmpty().MaximumLength(1000);

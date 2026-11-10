@@ -155,7 +155,7 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
             q.CustomerId,
             CustomerName = customer.Name,
             Customer = customer,
-            Business = new { business.Name, business.Document, business.Email, business.Phone, business.WhatsApp, business.LogoUrl, business.Address },
+            Business = new { business.Name, business.Document, business.Email, business.Phone, business.WhatsApp, LogoUrl = business.PublicLogoUrl, business.Address },
             q.IssueDate,
             q.ExpirationDate,
             Status = QuoteRules.Status(q, BusinessDate.Today),

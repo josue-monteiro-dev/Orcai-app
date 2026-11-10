@@ -227,6 +227,7 @@ public sealed class AdminConfigService(IApplicationDbContext db, CacheInvalidati
             settings.AgentMaxQuotesPerDay = r.AgentMaxQuotesPerDay;
             settings.AgentKnowledgeEntries = r.AgentKnowledgeEntries;
             settings.UsdToBrl = r.UsdToBrl;
+            settings.PaymentFeePercent = r.PaymentFeePercent;
             settings.UpdatedAt = DateTime.UtcNow;
             await SaveAndClear(ct);
             return Ok(settings);
@@ -251,6 +252,7 @@ public sealed class AdminConfigService(IApplicationDbContext db, CacheInvalidati
         plan.Description = r.Description?.Trim() ?? "";
         plan.Badge = string.IsNullOrWhiteSpace(r.Badge) ? null : r.Badge.Trim();
         plan.MonthlyPrice = r.MonthlyPrice;
+        plan.AnnualDiscountPercent = r.AnnualDiscountPercent;
         plan.MonthlyAiMessages = r.MonthlyAiMessages;
         plan.MonthlyAgentConversations = r.MonthlyAgentConversations;
         plan.MonthlyWhatsAppMessages = r.MonthlyWhatsAppMessages;
@@ -275,7 +277,8 @@ public sealed class AdminConfigService(IApplicationDbContext db, CacheInvalidati
     }
 }
 
-public sealed record PublicPlan(string Code, string Name, string Description, string? Badge, decimal MonthlyPrice, int MonthlyAiMessages, int MonthlyAgentConversations, bool IncludesAgent);
+public sealed record PublicPlan(string Code, string Name, string Description, string? Badge, decimal MonthlyPrice, int MonthlyAiMessages, int MonthlyAgentConversations, bool IncludesAgent,
+    decimal? AnnualPrice, int AnnualDiscountPercent);
 
 public sealed class PublicPlanService(IApplicationDbContext db, HybridCache cache, INotificationContext notifications) : ServiceBase(notifications), IPublicPlanService
 {
@@ -284,6 +287,7 @@ public sealed class PublicPlanService(IApplicationDbContext db, HybridCache cach
         {
             var rows = await db.Plans.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync(token);
             // Only what a visitor needs: model choice and internal fields stay private.
-            return rows.Select(x => new PublicPlan(x.Code, x.Name, x.Description, x.Badge, x.MonthlyPrice, x.MonthlyAiMessages, x.MonthlyAgentConversations, x.IncludesAgent)).ToList();
+            return rows.Select(x => new PublicPlan(x.Code, x.Name, x.Description, x.Badge, x.MonthlyPrice, x.MonthlyAiMessages, x.MonthlyAgentConversations, x.IncludesAgent,
+                x.AnnualPrice, x.AnnualDiscountPercent)).ToList();
         }, CacheEntries.Configuration, CacheEntries.PlatformTags, ct)));
 }

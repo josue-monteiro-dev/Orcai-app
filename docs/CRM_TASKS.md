@@ -82,7 +82,7 @@ Preços e limites na tabela `Plans`, editáveis em Administração; o checkout a
 
 Cache e proxy: `Redis__Endpoint` (Azure Managed Redis, com a identidade do app) ou `Redis__ConnectionString` (local); sem nenhum dos dois, o cache fica só em memória. `Proxy__SharedSecret` na API e `API_PROXY_SECRET` no front precisam ter o mesmo valor; sem isso, a API não reconhece o IP real de quem acessa.
 
-Ficam fora do banco, de propósito: segredos (`Jwt__Key`, `OpenAI__ApiKey`, `WhatsApp__AppSecret`, `WhatsApp__WebhookVerifyToken`, `WhatsApp__TokenEncryptionKey`), o que varia por ambiente (`ConnectionStrings__Database`, `Frontend__Origin`, `WhatsApp__WorkerEnabled`) e o que protege o sistema (a trava de valores e o teto de 1.000 envios).
+Ficam fora do banco, de propósito: segredos (`Jwt__Key`, `OpenAI__ApiKey`, `WhatsApp__AppSecret`, `WhatsApp__WebhookVerifyToken`, `Security__TokenEncryptionKey`), o que varia por ambiente (`ConnectionStrings__Database`, `Frontend__Origin`, `WhatsApp__WorkerEnabled`) e o que protege o sistema (a trava de valores e o teto de 1.000 envios).
 
 ## O que o ClinicOS ainda tem a mais
 

@@ -14,6 +14,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { money } from "./format";
 import { usePlan, type PlanOverview } from "./planApi";
+import { SubscriptionPanel } from "./Billing";
+import ReferralCard from "./Referral";
 
 function Usage({ label, used, limit }: { label: string; used: number; limit: number }) {
   return (
@@ -50,6 +52,8 @@ export default function Plan() {
           label={"Plano " + d.planName + " · " + money(d.monthlyPrice) + "/mês"}
         />
       </div>
+      <SubscriptionPanel />
+      <ReferralCard />
       {!d.aiAvailable && (
         <Alert severity="warning">
           A IA não está habilitada neste ambiente. A mensagem padrão continua
@@ -94,7 +98,7 @@ export default function Plan() {
             escreve a mensagem e você copia e envia.
             {d.upgrade &&
               ` O plano ${d.upgrade.name} custa ${money(d.upgrade.monthlyPrice)} por mês, sem cobrança da Meta.`}{" "}
-            Para mudar de plano, fale com a JKLG Labs.
+            Para mudar de plano, assine o plano com agente acima.
           </p>
         </Paper>
       ) : d.whatsAppAvailable ? (

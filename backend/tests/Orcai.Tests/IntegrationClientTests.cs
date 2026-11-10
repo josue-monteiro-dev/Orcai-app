@@ -122,15 +122,15 @@ public sealed class IntegrationClientTests
     [Fact]
     public void TokenProtectorRoundTripsAndDetectsTampering()
     {
-        var protector = new AesTokenProtector(Config(("WhatsApp:TokenEncryptionKey", new string('k', 32))));
+        var protector = new AesTokenProtector(Config(("Security:TokenEncryptionKey", new string('k', 32))));
         var stored = protector.Protect("segredo");
         Assert.NotEqual(stored, protector.Protect("segredo")); // Random nonce.
         Assert.DoesNotContain("segredo", stored);
         Assert.Equal("segredo", protector.Unprotect(stored));
 
-        var other = new AesTokenProtector(Config(("WhatsApp:TokenEncryptionKey", new string('x', 32))));
+        var other = new AesTokenProtector(Config(("Security:TokenEncryptionKey", new string('x', 32))));
         Assert.ThrowsAny<Exception>(() => { other.Unprotect(stored); });
-        Assert.False(new AesTokenProtector(Config(("WhatsApp:TokenEncryptionKey", "curta"))).IsConfigured);
+        Assert.False(new AesTokenProtector(Config(("Security:TokenEncryptionKey", "curta"))).IsConfigured);
     }
 
     [Fact]

@@ -10,6 +10,8 @@ public interface IApplicationDbContext
     DbSet<PasswordResetToken> PasswordResetTokens { get; }
     DbSet<LegalDocument> LegalDocuments { get; }
     DbSet<Business> Businesses { get; }
+    DbSet<BusinessEmail> BusinessEmails { get; }
+    DbSet<PaymentAccount> PaymentAccounts { get; }
     DbSet<Customer> Customers { get; }
     DbSet<ProductService> Products { get; }
     DbSet<Quote> Quotes { get; }
@@ -28,6 +30,10 @@ public interface IApplicationDbContext
     DbSet<PlatformSettings> PlatformSettings { get; }
     DbSet<BusinessSettings> BusinessSettings { get; }
     DbSet<KnowledgeEntry> KnowledgeEntries { get; }
+    DbSet<BillingCheckout> BillingCheckouts { get; }
+    DbSet<BusinessLogo> BusinessLogos { get; }
+    DbSet<BillingPayment> BillingPayments { get; }
+    DbSet<ProcessedBillingWebhook> ProcessedBillingWebhooks { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     void ClearTracking();
 }

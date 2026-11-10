@@ -41,7 +41,7 @@ public sealed class AuthSecurityTests
             root.CreateReadyClient().Dispose();
             Factory = root.WithWebHostBuilder(builder =>
             {
-                builder.UseSetting("WhatsApp:TokenEncryptionKey", "test-only-encryption-key-with-32-bytes-or-more");
+                builder.UseSetting("Security:TokenEncryptionKey", "test-only-encryption-key-with-32-bytes-or-more");
                 builder.ConfigureTestServices(services =>
                 {
                     services.RemoveAll<IEmailSender>();

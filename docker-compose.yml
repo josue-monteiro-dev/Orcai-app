@@ -46,7 +46,7 @@ services:
       OpenAI__ApiKey: ${OPENAI_API_KEY:-}
       WhatsApp__AppSecret: ${WHATSAPP_APP_SECRET:-}
       WhatsApp__WebhookVerifyToken: ${WHATSAPP_WEBHOOK_VERIFY_TOKEN:-}
-      WhatsApp__TokenEncryptionKey: ${WHATSAPP_TOKEN_ENCRYPTION_KEY:-}
+      Security__TokenEncryptionKey: ${TOKEN_ENCRYPTION_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

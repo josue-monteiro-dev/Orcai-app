@@ -19,6 +19,8 @@ $env:Postgres__UseManagedIdentity = 'true'
 $env:Frontend__Origin = 'http://localhost:5173'
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 $env:ASPNETCORE_URLS = 'http://localhost:5080'
+# Never changes the schema of the shared database by itself: migrations go through scripts/deploy.ps1 (or -Migrate).
+$env:Database__MigrateOnStartup = if ($Migrate) { 'true' } else { 'false' }
 # The agent worker stays off: this is a shared database and a local API must not answer real customers.
 $env:WhatsApp__WorkerEnabled = 'false'
 

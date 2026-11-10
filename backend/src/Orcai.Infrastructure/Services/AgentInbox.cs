@@ -111,7 +111,7 @@ public sealed class AgentTurn(OrcaiDbContext db, CurrentTenant tenant, IAiClient
         // A reply composed in an earlier attempt is resent as is, so a failed send never creates a second quote.
         // It comes first because a handoff has already paused the agent and still owes the customer its message.
         var prepared = messages.Select(x => x.PreparedReply).FirstOrDefault(x => x != null);
-        if (connection == null || !plan.IncludesAgent || (prepared == null && (!connection.AgentEnabled || state.AgentPaused)))
+        if (connection == null || !plan.IncludesAgent || !BillingRules.HasAccess(business, DateTime.UtcNow) || (prepared == null && (!connection.AgentEnabled || state.AgentPaused)))
         {
             Finish(messages);
             await db.SaveChangesAsync(ct);

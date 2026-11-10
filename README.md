@@ -111,9 +111,73 @@ Veja [o plano e estado da implementação](docs/IMPLEMENTATION_PLAN.md) e [a esp
 
 O token JWT dura 30 minutos e fica em memória. A sessão é renovada automaticamente por até 30 dias usando um refresh token rotativo em cookie HttpOnly, sem expor esse token ao JavaScript; o logout o revoga. Recuperação de senha e verificação de e-mail ainda precisam ser implementadas antes da abertura a clientes.
 
-Listas têm limite de 500 registros. Pix real, gateway de pagamento, assinatura eletrônica, WhatsApp API e planos de assinatura estão fora deste MVP.
+Listas têm limite de 500 registros. Assinatura eletrônica de orçamentos e Pix nas cobranças dos clientes do usuário estão fora deste MVP.
 
-O Compose é local, não uma implantação de produção. Publicar requer domínio/TLS, segredos, backup e configuração da topologia.
+## Teste grátis e assinatura (Asaas)
+
+Toda conta nova ganha 7 dias de teste no plano Essencial. Quando o teste (ou o período pago, mais 3 dias de tolerância) acaba, a conta continua acessível para leitura, mas criar e enviar retorna HTTP 402 até o pagamento. Contas criadas antes do teste existir ficam sem prazo. No admin, em Usuários, dá para dar mais 7 dias de teste ou liberar uma conta sem prazo.
+
+A assinatura usa o checkout hospedado do Asaas, com a mesma conta e as mesmas chaves do ClinicOS: cartão com recorrência mensal ou Pix de um mês por vez. Os dados do cartão e do pagador são digitados no Asaas e nunca chegam ao Orçaí. Cada pagamento é relido na API do Asaas e conferido (valor, forma, pagador e recorrência) antes de liberar o acesso.
+
+Configuração (seção `Asaas`, no Azure como `Asaas__*`):
+
+- `Asaas:Enabled` e `Asaas:Environment` (`Sandbox` ou `Live`): parâmetros `asaasEnabled` e `asaasEnvironment` do Bicep (padrão: ligado, `Live`).
+- `Asaas:ApiKey`: referência ao segredo `asaas-live-api-key` do Key Vault do ClinicOS (`kv-clinicos-c691`), a mesma chave do ClinicOS.
+- `Asaas:WebhookToken`: referência ao segredo `orcai-asaas-webhook-token`, no mesmo Key Vault, exclusivo do webhook do Orçaí.
+- `Asaas:CheckoutAmountOverride`: opcional, só no Sandbox, para testar com um valor baixo (ex.: `5.00`).
+- `Asaas:PortalUrl`: opcional; por padrão o retorno do pagamento usa `Frontend:Origin`, que precisa ser HTTPS público.
+
+Nenhum valor secreto passa pelo deploy: a API lê os dois segredos com a identidade gerenciada, e o módulo `infra/modules/asaas-secrets-access.bicep` dá a ela o papel *Key Vault Secrets User* só nesses dois segredos. Quem roda o deploy precisa poder criar atribuições de papel no grupo `rg-clinicos-c691`.
+
+No painel do Asaas, em Integrações > Webhooks, crie um **novo** webhook (não altere o do ClinicOS) apontando para `https://<api-do-orcai>/api/webhooks/asaas`, com o valor do segredo `orcai-asaas-webhook-token` como token de autenticação e os eventos de cobrança (`PAYMENT_*`), checkout (`CHECKOUT_*`) e assinatura (`SUBSCRIPTION_*`). Como a conta é compartilhada, cada sistema recebe também os eventos do outro e ignora o que não reconhece.
+
+## Cobrança no link do orçamento (Asaas, subcontas)
+
+O cliente final paga um orçamento aprovado no Pix ou no cartão pelo próprio link. Funciona assim:
+
+- Em Configurações, a empresa abre uma subconta Asaas em seu nome, sob a conta da plataforma, e envia os documentos pelo link que o Asaas devolve.
+- O pagamento usa o checkout hospedado do Asaas, com *split*: o valor líquido, depois da taxa do Asaas, vai para a carteira da empresa.
+- A plataforma fica com `PaymentFeePercent` (Administração > Plataforma, de 0 a 20%, padrão 0).
+- O webhook marca a cobrança do orçamento como paga. Um estorno ou contestação reabre a cobrança.
+
+Fica desligado até `Asaas:QuotePaymentsEnabled=true` (`Asaas__QuotePaymentsEnabled` no Azure). Teste antes no Sandbox: no `Live`, cada cadastro cria uma subconta real. A chave da subconta é guardada criptografada com `Security:TokenEncryptionKey`.
+
+## Publicar (Azure)
+
+**Normalmente, pelo GitHub Actions** ([.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml)):
+
+- Todo push e pull request roda os testes: backend; lint, build e testes de navegador do frontend.
+- Só um push na `main`, com os testes passando, publica. Ele usa [scripts/ci-deploy.sh](scripts/ci-deploy.sh), com os mesmos passos e a mesma volta automática do script local.
+- O job usa o ambiente `production` do GitHub, liberado só para a `main`.
+- Ele entra no Azure sem senha, por credencial federada (OIDC), com a identidade `github-orcai-deploy`. Essa identidade é *Contributor* em `rg-orcai-dev-c691` e membro do papel `orcai_owner` no PostgreSQL.
+- Enquanto migra, o runner libera o próprio IP no firewall e remove em seguida.
+- As variáveis do ambiente são `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `PG_DEPLOY_USER` e `GOOGLE_CLIENT_ID`. São só identificadores, sem segredos.
+
+As tabelas pertencem ao papel de grupo `orcai_owner`. As migrações rodam como ele (`Options=-c role=orcai_owner`), e as permissões padrão dele dão à API leitura e escrita nas tabelas novas.
+
+**Manualmente**, se o GitHub estiver indisponível, use `scripts/deploy.ps1`, com `az login` feito e o seu IP liberado no firewall do PostgreSQL:
+
+```powershell
+./scripts/deploy.ps1                         # gera as imagens, migra, troca a API e o site
+./scripts/deploy.ps1 -Tag 20261110-1 -Only api
+./scripts/deploy.ps1 -Tag 20261110-1 -SkipBuild   # retoma com imagens já geradas
+```
+
+O script:
+
+1. gera as imagens com a versão no `/health/live` da API e no `/version.txt` do site;
+2. aplica as migrações com o seu login Entra;
+3. troca cada aplicação e espera a versão nova responder.
+
+Se a versão nova não responder em 10 minutos, ele volta para a imagem anterior.
+
+No Azure a API não migra ao subir (`Database__MigrateOnStartup=false`), porque o usuário de banco dela não é dono das tabelas. Por isso, toda migração precisa ser compatível com a versão que ainda está rodando: adicione, não renomeie nem apague.
+
+## E-mail
+
+Lembretes do teste grátis, aviso de cartão recusado, prêmio de indicação e recuperação de senha saem por SMTP: `Email:Host`, `Email:Port` (587), `Email:UserName`, `Email:Password` e `Email:From`. Sem SMTP nada é enviado nem marcado como enviado, e os lembretes saem quando ele for configurado. Contas pessoais do Outlook.com/Hotmail não aceitam mais SMTP com senha.
+
+O Compose é local, não uma implantação de produção.
 
 A organização principal do código está separada por responsabilidade: endpoints HTTP em `backend/src/Orcai.Api/Endpoints`, serviços em `backend/src/Orcai.Infrastructure/Services`, entidades em arquivos individuais dentro de `backend/src/Orcai.Domain` e assets da marca em `frontend/public/brand`.
 

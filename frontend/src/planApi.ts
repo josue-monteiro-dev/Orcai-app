@@ -38,6 +38,8 @@ export type PublicPlan = {
   monthlyAiMessages: number;
   monthlyAgentConversations: number;
   includesAgent: boolean;
+  annualPrice: number | null;
+  annualDiscountPercent: number;
 };
 
 export type BusinessSettings = {

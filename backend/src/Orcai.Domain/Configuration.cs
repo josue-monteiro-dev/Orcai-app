@@ -9,6 +9,10 @@ public sealed class Plan
     public string Description { get; set; } = "";
     public string? Badge { get; set; }
     public decimal MonthlyPrice { get; set; }
+    /// <summary>Discount on twelve months paid at once. Zero leaves the annual option off for the plan.</summary>
+    public int AnnualDiscountPercent { get; set; }
+    /// <summary>Twelve months with the discount, rounded to cents. Null when the plan has no annual option.</summary>
+    public decimal? AnnualPrice => AnnualDiscountPercent > 0 ? decimal.Round(MonthlyPrice * 12 * (100 - AnnualDiscountPercent) / 100m, 2) : null;
     public int MonthlyAiMessages { get; set; }
     public int MonthlyAgentConversations { get; set; }
     /// <summary>Messages through the Meta API per number. Keep below Meta's monthly free tier so nothing is billed.</summary>
@@ -60,6 +64,8 @@ public sealed class PlatformSettings
     public int AgentMaxQuotesPerDay { get; set; }
     public int AgentKnowledgeEntries { get; set; }
     public decimal UsdToBrl { get; set; }
+    /// <summary>Platform share of what customers pay through the quote link, over the net value after Asaas fees. 0 to 20%.</summary>
+    public decimal PaymentFeePercent { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 

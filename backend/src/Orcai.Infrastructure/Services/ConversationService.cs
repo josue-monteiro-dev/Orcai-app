@@ -8,6 +8,7 @@ public sealed class ConversationService(IApplicationDbContext db, ICurrentTenant
 {
     private const int ThreadLimit = 200;
 
+
     public Task<ServiceResult> List(string? search, string? filter, CancellationToken ct) => Execute(async () =>
         {
             if (filter is not (null or "" or "reply" or "waiting")) return Reject("Filtro inválido.", key: nameof(filter));

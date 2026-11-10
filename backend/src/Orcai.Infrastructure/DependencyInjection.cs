@@ -10,6 +10,12 @@ public static class DependencyInjection
     {
         services.AddScoped<CurrentTenant>();
         services.AddSingleton<CacheInvalidation>();
+        services.AddSingleton<PlatformClients>();
+        services.AddSingleton<Lifecycle>();
+        services.AddScoped<IReferralService, ReferralService>();
+        services.AddScoped<IPaymentAccountService, PaymentAccountService>();
+        services.AddScoped<IValidator<PaymentAccountRequest>, PaymentAccountValidator>();
+        services.AddScoped<QuoteCheckoutPayments>();
         services.AddScoped<ICurrentTenant>(sp => sp.GetRequiredService<CurrentTenant>());
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<OrcaiDbContext>());
         services.AddScoped<INotificationContext, NotificationContext>();
@@ -44,6 +50,7 @@ public static class DependencyInjection
         services.AddScoped<IAgentInbox, AgentInbox>();
         services.AddScoped<AgentTurn>();
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IBillingService, BillingService>();
         services.AddScoped<IValidator<WhatsAppConnectionRequest>, WhatsAppConnectionValidator>();
         services.AddScoped<ICrmService, CrmService>();
         services.AddScoped<IAgendaService, AgendaService>();
@@ -59,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IValidator<RegisterRequest>, RegisterValidator>();
         services.AddScoped<IValidator<LoginRequest>, LoginValidator>();
         services.AddScoped<IValidator<UpdateBusinessRequest>, BusinessValidator>();
+        services.AddScoped<IValidator<AdminAccountRequest>, AdminAccountValidator>();
         return services;
     }
 }

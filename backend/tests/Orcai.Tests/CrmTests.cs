@@ -37,6 +37,21 @@ public sealed class CrmTests
     }
 
     [Fact]
+    public async Task ManualRecordsAreForEveryPlanButWhatsAppIsNot()
+    {
+        using var factory = new ApiFactory(); using var client = factory.CreateReadyClient();
+        await CatalogTests.Register(client, "crm-extra");
+        var customer = await Customer(client);
+        var note = new ConversationMessageRequest(MessageDirection.Note, MessageChannel.Other, "Nota", null);
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync($"/api/conversations/{customer}/messages", note)).StatusCode);
+        var thread = await Json(client, "/api/conversations/" + customer);
+        Assert.Equal(1, thread.GetProperty("messages").GetArrayLength());
+        Assert.False(thread.GetProperty("whatsApp").GetProperty("connected").GetBoolean());
+        Assert.False(thread.GetProperty("whatsApp").GetProperty("agentEnabled").GetBoolean());
+        Assert.False((await client.PostAsJsonAsync($"/api/whatsapp/{customer}/send", new WhatsAppSendRequest("Oi"))).IsSuccessStatusCode);
+    }
+
+    [Fact]
     public async Task OtherBusinessCannotReachCrmRecords()
     {
         using var factory = new ApiFactory(); using var client = factory.CreateReadyClient();

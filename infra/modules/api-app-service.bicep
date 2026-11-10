@@ -13,6 +13,7 @@ param jwtKey string
 @secure()
 param apiProxySecret string
 param redisEndpoint string
+param applicationInsightsConnectionString string
 param googleClientId string
 @secure()
 param openAiApiKey string
@@ -21,7 +22,12 @@ param whatsAppAppSecret string
 @secure()
 param whatsAppWebhookVerifyToken string
 @secure()
-param whatsAppTokenEncryptionKey string
+param tokenEncryptionKey string
+param asaasEnabled bool
+param asaasEnvironment string
+param asaasKeyVaultName string
+param asaasApiKeySecretName string
+param asaasWebhookTokenSecretName string
 
 resource appService 'Microsoft.Web/sites@2024-04-01' = {
   name: appServiceName
@@ -85,6 +91,15 @@ resource appService 'Microsoft.Web/sites@2024-04-01' = {
           value: redisEndpoint
         }
         {
+          // Migrations run in scripts/deploy.ps1 with an admin login: the API's database user does not own the tables.
+          name: 'Database__MigrateOnStartup'
+          value: 'false'
+        }
+        {
+          name: 'APPLICATIONINSIGHTS_CONNECTION_STRING'
+          value: applicationInsightsConnectionString
+        }
+        {
           name: 'Google__ClientId'
           value: googleClientId
         }
@@ -101,8 +116,24 @@ resource appService 'Microsoft.Web/sites@2024-04-01' = {
           value: whatsAppWebhookVerifyToken
         }
         {
-          name: 'WhatsApp__TokenEncryptionKey'
-          value: whatsAppTokenEncryptionKey
+          name: 'Security__TokenEncryptionKey'
+          value: tokenEncryptionKey
+        }
+        {
+          name: 'Asaas__Enabled'
+          value: asaasEnabled ? 'true' : 'false'
+        }
+        {
+          name: 'Asaas__Environment'
+          value: asaasEnvironment
+        }
+        {
+          name: 'Asaas__ApiKey'
+          value: '@Microsoft.KeyVault(VaultName=${asaasKeyVaultName};SecretName=${asaasApiKeySecretName})'
+        }
+        {
+          name: 'Asaas__WebhookToken'
+          value: '@Microsoft.KeyVault(VaultName=${asaasKeyVaultName};SecretName=${asaasWebhookTokenSecretName})'
         }
         {
           name: 'PGHOST'

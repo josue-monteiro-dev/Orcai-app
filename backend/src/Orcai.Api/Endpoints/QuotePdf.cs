@@ -20,12 +20,12 @@ public static class QuotePdf
     {
         app.MapGet("/api/quotes/{id:guid}/pdf", async (Guid id, IQuoteDocumentService service, INotificationContext notifications, CancellationToken ct) => (await service.Get(id, ct)).ToHttpResult(notifications)).RequireAuthorization();
     }
-    public static byte[] Render(Quote quote, Business business, Customer customer, byte[]? logo = null)
+    public static byte[] Render(Quote quote, Business business, Customer customer, byte[]? logo = null, string? signupLink = null)
     {
         var doc = new Document(); doc.Info.Title = "Orçamento " + quote.Number; doc.Info.Author = business.Name;
         var normal = doc.Styles[StyleNames.Normal]!; normal.Font.Name = "Noto Sans"; normal.Font.Size = 9; normal.Font.Color = Color.FromRgb(30, 45, 35); normal.ParagraphFormat.SpaceAfter = Unit.FromPoint(5);
         var section = doc.AddSection(); section.PageSetup.PageFormat = PageFormat.A4; section.PageSetup.TopMargin = Unit.FromCentimeter(1.7); section.PageSetup.BottomMargin = Unit.FromCentimeter(1.8); section.PageSetup.LeftMargin = section.PageSetup.RightMargin = Unit.FromCentimeter(1.6);
-        var footer = section.Footers.Primary.AddParagraph("Orçaí por JKLG Labs  |  " + quote.Number + "  |  Página "); footer.AddPageField(); footer.AddText(" de "); footer.AddNumPagesField(); footer.Format.Font.Size = 8; footer.Format.Font.Color = Colors.Gray; footer.Format.Alignment = ParagraphAlignment.Center;
+        var footer = section.Footers.Primary.AddParagraph("Orçaí por JKLG Labs  |  " + quote.Number + "  |  Página "); footer.AddPageField(); footer.AddText(" de "); footer.AddNumPagesField(); footer.Format.Font.Size = 8; footer.Format.Font.Color = Colors.Gray; footer.Format.Alignment = ParagraphAlignment.Center; if (signupLink != null) { var invite = section.Footers.Primary.AddParagraph("Orçamento feito com Orçaí. Crie o seu grátis: "); invite.AddHyperlink(signupLink, HyperlinkType.Web).AddText(signupLink); invite.Format.Font.Size = 8; invite.Format.Font.Color = Colors.Gray; invite.Format.Alignment = ParagraphAlignment.Center; }
         if (logo != null) { var image = section.AddImage("base64:" + Convert.ToBase64String(logo)); using var decoded = PdfSharp.Drawing.XImage.FromStream(new MemoryStream(logo)); var ratio = (double)decoded.PixelWidth / decoded.PixelHeight; image.LockAspectRatio = true; if (ratio >= 1.5) image.Width = Unit.FromCentimeter(2.5); else image.Height = Unit.FromCentimeter(1.5); }
         var brand = section.AddParagraph(WrapLongWords(business.Name)); brand.Format.Font.Size = 24; brand.Format.Font.Bold = true; brand.Format.Font.Color = Color.FromRgb(0, 115, 65);
         foreach (var text in new[] { business.Document, business.Email, business.Phone, business.Address }) if (!string.IsNullOrWhiteSpace(text)) section.AddParagraph(WrapLongWords(text));

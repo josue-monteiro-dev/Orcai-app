@@ -1,21 +1,20 @@
+using Azure.Core;
+using Azure.Identity;
+using Azure.Monitor.OpenTelemetry.AspNetCore;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using Npgsql;
+using Orcai.Api;
+using Orcai.Api.Utils;
+using Orcai.Application;
+using Orcai.Domain;
+using Orcai.Infrastructure;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
-using Azure.Core;
-using Azure.Identity;
-using FluentValidation;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
-using Npgsql;
-using Orcai.Application;
-using Orcai.Api;
-using Orcai.Domain;
-using Orcai.Infrastructure;
-using Orcai.Api.Utils;
 
 PdfSharp.Fonts.GlobalFontSettings.FontResolver ??= new OrcaiFontResolver();
 var builder = WebApplication.CreateBuilder(args);
@@ -65,22 +64,31 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddAuthorization(o => o.AddPolicy("Admin", p => p.RequireClaim("admin", "true")));
 builder.Services.AddHttpClient<IAiClient, OpenAiClient>(c => c.Timeout = TimeSpan.FromSeconds(90));
 builder.Services.AddHttpClient<IWhatsAppClient, MetaWhatsAppClient>(c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient<IAsaasClient, AsaasClient>(c => c.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddSingleton<ITokenProtector, AesTokenProtector>();
 if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Email:Host"])) builder.Services.AddSingleton<IEmailSender, LogEmailSender>();
 else builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<IIntegrationSettings, IntegrationSettings>();
 builder.Services.AddHostedService<AgentWorker>();
+builder.Services.AddHostedService<LifecycleWorker>();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<BusinessExceptionHandler>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddDbContextCheck<OrcaiDbContext>();
+// Requests, dependencies, exceptions and logs go to Application Insights when its connection string is set.
+if (!string.IsNullOrWhiteSpace(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
+    builder.Services.AddOpenTelemetry().UseAzureMonitor();
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("public", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     // Rendering a PDF costs far more than reading a quote.
     o.AddPolicy("public-document", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Renewing the session happens on every page load, often for several people behind the same office IP.
+    o.AddPolicy("session", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
@@ -109,21 +117,41 @@ app.Use(async (context, next) =>
             return;
         }
         context.RequestServices.GetRequiredService<CurrentTenant>().BusinessId = access.BusinessId;
+        // After the trial or the paid period the account stays readable; creating and sending wait for a payment.
+        if (access.AccessUntil <= DateTime.UtcNow && !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method)
+            && !HttpMethods.IsOptions(context.Request.Method) && !AccessRules.AllowedAfterExpiry(context.Request.Path))
+        {
+            await Results.Problem(
+                title: "Assinatura necessária",
+                detail: "Seu período de acesso terminou. Seus dados continuam salvos: assine um plano para voltar a criar e enviar orçamentos.",
+                statusCode: StatusCodes.Status402PaymentRequired).ExecuteAsync(context);
+            return;
+        }
     }
     await next(context);
 });
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
-app.MapGet("/health/live", () => Results.Ok(new { status = "ok" }));
+// The image tag, so a deploy can tell the new version is the one answering.
+var version = app.Configuration["APP_VERSION"] ?? "dev";
+app.MapGet("/health/live", () => Results.Ok(new { status = "ok", version }));
 app.MapHealthChecks("/health/ready");
 
 app.MapAccounts();
 app.MapAuthSecurity();
-if (args.Contains("--migrate"))
+
+// Tests build their own schema on SQLite; the migrations target PostgreSQL. In Azure the API's database user does not
+// own the tables, so migrations run in the deploy (scripts/deploy.ps1) with an admin login and startup leaves the schema alone.
+if (!app.Environment.IsEnvironment("Testing"))
 {
-    using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<OrcaiDbContext>().Database.MigrateAsync();
-    return;
+    if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
+    {
+        using var scope = app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<OrcaiDbContext>().Database.MigrateAsync();
+    }
+    // Businesses created before the platform CRM rule, or while it failed, are added to the admin's CRM.
+    _ = Task.Run(() => app.Services.GetRequiredService<Orcai.Infrastructure.Services.PlatformClients>().SyncAll(app.Lifetime.ApplicationStopping));
 }
+
 app.MapCatalog();
 app.MapQuotes();
 app.MapPublicQuotes();
@@ -135,6 +163,14 @@ app.MapAgenda();
 app.MapConversations();
 app.MapAppNotifications();
 app.MapAiPlans();
+app.MapBilling();
 app.Run();
 
 public partial class Program { }
+
+static class AccessRules
+{
+    /// <summary>What an expired account may still change: its session, its security, its profile and the payment itself. Webhooks carry their own secrets.</summary>
+    private static readonly string[] Allowed = ["/api/auth", "/api/billing", "/api/business", "/api/notifications", "/api/admin", "/api/webhooks"];
+    public static bool AllowedAfterExpiry(PathString path) => Allowed.Any(prefix => path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase));
+}

@@ -22,18 +22,26 @@ export function setSession(value: Session | null) {
   session = value;
 }
 export async function refreshSession(): Promise<Session | null> {
-  try {
-    const response = await fetch("/api/auth/refresh", {
-      method: "POST",
-      credentials: "include",
-    });
-    if (!response.ok) return null;
-    const refreshed = (await response.json()) as Session;
-    setSession(refreshed);
-    return refreshed;
-  } catch {
-    return null;
+  // Too many requests is not a signed-out session: wait and try again instead of sending the person to the login.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch("/api/auth/refresh", {
+        method: "POST",
+        credentials: "include",
+      });
+      if (response.status === 429) {
+        await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+        continue;
+      }
+      if (!response.ok) return null;
+      const refreshed = (await response.json()) as Session;
+      setSession(refreshed);
+      return refreshed;
+    } catch {
+      return null;
+    }
   }
+  return null;
 }
 export class ApiError extends Error {
   status: number;
@@ -52,7 +60,8 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
       ...options,
       credentials: "include",
       headers: {
-        "Content-Type": "application/json",
+        // A file upload lets the browser set the multipart boundary.
+        ...(options?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         ...(session ? { Authorization: "Bearer " + session.accessToken } : {}),
         ...options?.headers,
       },

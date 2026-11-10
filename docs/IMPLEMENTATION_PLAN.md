@@ -81,7 +81,7 @@ Plano Essencial: a IA redige e a pessoa envia. Plano Agente: número próprio na
 - O texto da IA nunca define preço: orçamentos usam o catálogo, e um valor em R$ desconhecido bloqueia a mensagem ou passa o atendimento para uma pessoa.
 - Mensagens do cliente são tratadas como dados. O agente só tem duas ferramentas: criar orçamento do catálogo e chamar uma pessoa.
 - O webhook responde rápido e só grava; o `AgentWorker` responde depois, com lease por conversa. Sem chave da OpenAI, os recursos de IA ficam desligados.
-- Configuração: `OpenAI__ApiKey`, `WhatsApp__AppSecret`, `WhatsApp__WebhookVerifyToken` e `WhatsApp__TokenEncryptionKey` (32+ caracteres, não trocar depois de salvar tokens). Preços, limites, modelos, prompts e parâmetros ficam no banco.
+- Configuração: `OpenAI__ApiKey`, `WhatsApp__AppSecret`, `WhatsApp__WebhookVerifyToken` e `Security__TokenEncryptionKey` (32+ caracteres, não trocar depois de salvar tokens). Preços, limites, modelos, prompts e parâmetros ficam no banco.
 - `scripts/run-api-azure.ps1` roda a API local no banco da Azure com o agente desligado; `-Migrate` aplica as migrações.
 
 ### Limites atuais

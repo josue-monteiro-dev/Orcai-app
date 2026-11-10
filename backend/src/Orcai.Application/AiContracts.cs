@@ -76,10 +76,31 @@ public interface IAgentInbox
     Task<int> ProcessDue(CancellationToken ct);
 }
 public record UserBlockRequest(bool Blocked);
+/// <summary>What the platform admin can correct in an account: the person's name and e-mail and the business profile.</summary>
+public record AdminAccountRequest(string Name, string Email, string? BusinessName, string? Document, string? BusinessEmail, string? Phone, string? WhatsApp, string? Address);
+public sealed class AdminAccountValidator : AbstractValidator<AdminAccountRequest>
+{
+    public AdminAccountValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(160);
+        RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(254);
+        RuleFor(x => x.BusinessName).MaximumLength(160);
+        RuleFor(x => x.Document).MaximumLength(30);
+        RuleFor(x => x.BusinessEmail).EmailAddress().MaximumLength(254).When(x => !string.IsNullOrEmpty(x.BusinessEmail));
+        RuleFor(x => x.Phone).MaximumLength(30);
+        RuleFor(x => x.WhatsApp).MaximumLength(30);
+        RuleFor(x => x.Address).MaximumLength(500);
+    }
+}
 public interface IAdminService
 {
-    Task<ServiceResult> Users(string? search, int page, CancellationToken ct);
+    /// <summary>Page size is 10 to 100 (default 25).</summary>
+    Task<ServiceResult> Users(string? search, int page, int pageSize, CancellationToken ct);
+    Task<ServiceResult> UpdateAccount(Guid userId, AdminAccountRequest r, CancellationToken ct);
+    /// <summary>Platform indicators: paying businesses, monthly recurring revenue, trials, conversion, churn and referrals.</summary>
+    Task<ServiceResult> Metrics(CancellationToken ct);
     Task<ServiceResult> SetBlocked(Guid userId, UserBlockRequest r, CancellationToken ct);
     Task<ServiceResult> Usage(DateOnly? month, CancellationToken ct);
     Task<ServiceResult> SetPlan(Guid businessId, BusinessPlanRequest r, CancellationToken ct);
+    Task<ServiceResult> SetAccess(Guid businessId, BusinessAccessRequest r, CancellationToken ct);
 }

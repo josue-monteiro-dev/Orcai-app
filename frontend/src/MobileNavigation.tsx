@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 import { Button, Drawer, Stack, Typography } from "@mui/material";
 import { MenuOutlined, Logout } from "@mui/icons-material";
 import { getSession } from "./api";
+import { openOnboardingGuide } from "./OnboardingGuide";
 export default function MobileNavigation({ logout }: { logout: () => void }) {
   const [open, setOpen] = useState(false);
   return (
@@ -37,7 +38,6 @@ export default function MobileNavigation({ logout }: { logout: () => void }) {
             ["/app/products", "Produtos/Serviços"],
             ["/app/plan", "Plano e IA"],
             ["/app/preferences", "Preferências"],
-            ["/app/settings", "Empresa"],
             ...(getSession()?.isAdmin ? [["/app/admin", "Administração"]] : []),
           ].map(([path, label]) => (
             <Button
@@ -49,6 +49,14 @@ export default function MobileNavigation({ logout }: { logout: () => void }) {
               {label}
             </Button>
           ))}
+          <Button
+            onClick={() => {
+              setOpen(false);
+              openOnboardingGuide();
+            }}
+          >
+            Primeiros passos
+          </Button>
           <Button
             onClick={() => {
               setOpen(false);

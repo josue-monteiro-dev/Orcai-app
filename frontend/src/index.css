@@ -288,6 +288,11 @@ p {
   width: 35px;
   height: 35px;
 }
+.footer-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
 .footer-social {
   display: inline-flex;
   align-items: center;
@@ -939,6 +944,15 @@ th {
   gap: 24px;
   flex-wrap: wrap;
 }
+.public-invite {
+  text-align: center;
+  font-size: 13px;
+  color: var(--brand-muted);
+}
+.public-invite a {
+  color: var(--brand-green);
+  font-weight: 600;
+}
 .public-help {
   text-align: center;
   color: var(--brand-muted);
@@ -1057,6 +1071,49 @@ th {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.profile-button.MuiButton-root {
+  text-transform: none;
+  border-radius: 999px;
+  padding: 4px 10px 4px 4px;
+  gap: 8px;
+  min-width: 0;
+}
+.profile-avatar.MuiAvatar-root {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--green-tint);
+  color: var(--brand-green);
+  border: 1px solid var(--line);
+}
+.profile-avatar img {
+  object-fit: contain;
+  background: #fff;
+}
+.profile-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.profile-chevron {
+  transition: transform 0.15s;
+}
+.profile-chevron.open {
+  transform: rotate(180deg);
+}
+.profile-menu-head {
+  padding: 8px 16px 10px;
+  max-width: 280px;
+}
+@media (max-width: 600px) {
+  .profile-name {
+    display: none;
+  }
 }
 .kanban {
   display: grid;
@@ -1449,6 +1506,64 @@ th {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 16px;
 }
+.subscription-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.subscription-head h2 {
+  margin: 0;
+}
+.subscription-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+.subscription-plan {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.subscription-price {
+  font-size: 26px;
+  font-weight: 700;
+}
+.subscription-price small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--brand-muted);
+}
+.subscription-saving,
+.pricing-annual {
+  font-size: 13px;
+  color: var(--brand-muted);
+}
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin: 48px 0 0;
+}
+.feature-card {
+  padding: 24px;
+}
+.feature-icon {
+  display: inline-flex;
+  color: var(--brand-green);
+}
+.feature-card h3 {
+  font-size: 18px;
+  margin: 12px 0 8px;
+}
+.feature-card p {
+  color: var(--brand-muted);
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0;
+}
 .pricing {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -1499,4 +1614,94 @@ th {
   .auth-panel-brand {
     display: block;
   }
+}
+.logo-upload {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.logo-preview {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border-green);
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+.logo-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.onboarding-icon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border-green);
+}
+.onboarding-menu {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-green);
+  color: var(--brand-green);
+  font-weight: 600;
+}
+.onboarding-resume.MuiButton-root {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1200;
+}
+@media (max-width: 1000px) {
+  .onboarding-resume.MuiButton-root {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+}
+
+.admin-grid {
+  max-height: 70vh;
+}
+.admin-grid .MuiTableCell-root {
+  white-space: nowrap;
+  vertical-align: top;
+}
+.admin-grid .admin-grid-address {
+  white-space: normal;
+  min-width: 200px;
+  max-width: 280px;
+}
+.admin-grid-sub {
+  font-size: 12px;
+  color: var(--brand-muted);
+}
+
+.admin-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.admin-metric {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.admin-metric span {
+  font-size: 13px;
+  color: var(--brand-muted);
+}
+.admin-metric strong {
+  font-size: 28px;
+  font-weight: 700;
+}
+.admin-metric small {
+  font-size: 12px;
+  color: var(--brand-muted);
 }

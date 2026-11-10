@@ -1,13 +1,19 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Orcai.Application;
 using Orcai.Domain;
 using Orcai.Infrastructure;
 namespace Orcai.Api.Utils;
 
-public sealed class QuoteDocumentRenderer(HybridCache cache, CacheInvalidation invalidation) : IQuoteDocumentRenderer
+public sealed class QuoteDocumentRenderer(HybridCache cache, CacheInvalidation invalidation, IApplicationDbContext db, IIntegrationSettings settings) : IQuoteDocumentRenderer
 {
     public async Task<byte[]> Render(Quote quote, Business business, Customer customer, CancellationToken ct) =>
-        QuotePdf.Render(quote, business, customer, await Logo(business.LogoUrl, ct));
+        QuotePdf.Render(quote, business, customer, business.LogoUploadedAt != null ? await Uploaded(business.Id, ct) : await Logo(business.LogoUrl, ct),
+            // Every quote sent is an invitation: whoever signs up through it credits this business.
+            settings.PublicBaseUrl + (business.ReferralCode is { } code ? "/?ref=" + code : "/"));
+
+    private Task<byte[]?> Uploaded(Guid businessId, CancellationToken ct) =>
+        db.BusinessLogos.IgnoreQueryFilters().AsNoTracking().Where(x => x.BusinessId == businessId).Select(x => x.Data).SingleOrDefaultAsync(ct);
 
     /// <summary>Each PDF would otherwise download the logo from the business's site again.</summary>
     private async Task<byte[]?> Logo(string? url, CancellationToken ct)

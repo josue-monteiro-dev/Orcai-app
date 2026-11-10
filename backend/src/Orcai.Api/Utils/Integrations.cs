@@ -115,7 +115,7 @@ public sealed class MetaWhatsAppClient(HttpClient http, IConfigProvider config) 
 /// <summary>Encrypts customer tokens at rest with a key kept outside the database.</summary>
 public sealed class AesTokenProtector(IConfiguration configuration) : ITokenProtector
 {
-    private byte[]? Key => configuration["WhatsApp:TokenEncryptionKey"] is { Length: >= 32 } secret ? SHA256.HashData(Encoding.UTF8.GetBytes(secret)) : null;
+    private byte[]? Key => configuration["Security:TokenEncryptionKey"] is { Length: >= 32 } secret ? SHA256.HashData(Encoding.UTF8.GetBytes(secret)) : null;
     public bool IsConfigured => Key != null;
 
     public string Protect(string token)
@@ -169,6 +169,43 @@ public sealed class AgentWorker(IServiceScopeFactory scopes, IConfiguration conf
     }
 }
 
+/// <summary>
+/// Runs <see cref="Orcai.Infrastructure.Services.Lifecycle"/> every 15 minutes. A PostgreSQL advisory lock keeps it to one
+/// instance at a time; the steps are idempotent, so a skipped or repeated run does no harm.
+/// </summary>
+public sealed class LifecycleWorker(IServiceProvider services, IConfiguration configuration, IHostEnvironment environment, ILogger<LifecycleWorker> logger) : BackgroundService
+{
+    private const long LockKey = 72_310_001;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (environment.IsEnvironment("Testing") || !configuration.GetValue("Lifecycle:Enabled", true)) return;
+        await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await using var connection = await services.GetRequiredService<Npgsql.NpgsqlDataSource>().OpenConnectionAsync(stoppingToken);
+                await using var take = new Npgsql.NpgsqlCommand($"select pg_try_advisory_lock({LockKey})", connection);
+                if (await take.ExecuteScalarAsync(stoppingToken) is true)
+                {
+                    try { await services.GetRequiredService<Orcai.Infrastructure.Services.Lifecycle>().Run(stoppingToken); }
+                    finally
+                    {
+                        await using var release = new Npgsql.NpgsqlCommand($"select pg_advisory_unlock({LockKey})", connection);
+                        await release.ExecuteScalarAsync(CancellationToken.None);
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(exception, "Lifecycle worker failed; it runs again in 15 minutes.");
+            }
+            await Task.Delay(TimeSpan.FromMinutes(15), stoppingToken);
+        }
+    }
+}
+
 public static class AiEndpoints
 {
     private const int MaxWebhookBytes = 1_048_576;
@@ -198,7 +235,9 @@ public static class AiEndpoints
         knowledge.MapDelete("/{id:guid}", async (Guid id, IBusinessConfigService service, INotificationContext notifications, CancellationToken ct) => (await service.DeleteKnowledge(id, ct)).ToHttpResult(notifications));
 
         var admin = app.MapGroup("/api/admin").RequireAuthorization("Admin");
-        admin.MapGet("/users", async (string? search, int? page, IAdminService service, INotificationContext notifications, CancellationToken ct) => (await service.Users(search, page ?? 1, ct)).ToHttpResult(notifications));
+        admin.MapGet("/users", async (string? search, int? page, int? pageSize, IAdminService service, INotificationContext notifications, CancellationToken ct) => (await service.Users(search, page ?? 1, pageSize ?? 25, ct)).ToHttpResult(notifications));
+        admin.MapGet("/metrics", async (IAdminService service, INotificationContext notifications, CancellationToken ct) => (await service.Metrics(ct)).ToHttpResult(notifications));
+        admin.MapPut("/users/{id:guid}", async (Guid id, AdminAccountRequest r, IAdminService service, INotificationContext notifications, CancellationToken ct) => (await service.UpdateAccount(id, r, ct)).ToHttpResult(notifications));
         admin.MapPut("/users/{id:guid}/block", async (Guid id, UserBlockRequest r, IAdminService service, INotificationContext notifications, CancellationToken ct) => (await service.SetBlocked(id, r, ct)).ToHttpResult(notifications));
         admin.MapGet("/plans", async (IAdminConfigService service, INotificationContext notifications, CancellationToken ct) => (await service.ListPlans(ct)).ToHttpResult(notifications));
         admin.MapPost("/plans", async (PlanRequest r, IAdminConfigService service, INotificationContext notifications, CancellationToken ct) => (await service.CreatePlan(r, ct)).ToHttpResult(notifications));
@@ -211,6 +250,7 @@ public static class AiEndpoints
         admin.MapGet("/settings", async (IAdminConfigService service, INotificationContext notifications, CancellationToken ct) => (await service.GetPlatform(ct)).ToHttpResult(notifications));
         admin.MapPut("/settings", async (PlatformSettingsRequest r, IAdminConfigService service, INotificationContext notifications, CancellationToken ct) => (await service.SavePlatform(r, ct)).ToHttpResult(notifications));
         admin.MapGet("/usage", async (DateOnly? month, IAdminService service, INotificationContext notifications, CancellationToken ct) => (await service.Usage(month, ct)).ToHttpResult(notifications));
+        admin.MapPut("/businesses/{id:guid}/access", async (Guid id, BusinessAccessRequest r, IAdminService service, INotificationContext notifications, CancellationToken ct) => (await service.SetAccess(id, r, ct)).ToHttpResult(notifications));
         admin.MapPut("/businesses/{id:guid}/plan", async (Guid id, BusinessPlanRequest r, IAdminService service, INotificationContext notifications, CancellationToken ct) => (await service.SetPlan(id, r, ct)).ToHttpResult(notifications));
 
         app.MapGet("/api/webhooks/whatsapp", (HttpRequest request, IConfiguration configuration) =>

@@ -64,7 +64,7 @@ public sealed class AiHarness : IDisposable
         {
             builder.UseSetting("WhatsApp:AppSecret", AppSecret);
             builder.UseSetting("WhatsApp:WebhookVerifyToken", "token-de-verificacao");
-            builder.UseSetting("WhatsApp:TokenEncryptionKey", "chave-de-teste-com-pelo-menos-32-caracteres");
+            builder.UseSetting("Security:TokenEncryptionKey", "chave-de-teste-com-pelo-menos-32-caracteres");
             builder.UseSetting("Frontend:Origin", "https://orcai.test");
             builder.ConfigureTestServices(services =>
             {

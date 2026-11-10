@@ -6,6 +6,9 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import App from "./App";
 import { AppThemeProvider } from "./theme";
 import "./index.css";
+import { rememberReferral } from "./signup";
+
+rememberReferral();
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 const client = new QueryClient({

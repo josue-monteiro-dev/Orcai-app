@@ -33,6 +33,8 @@ public interface IPublicQuoteService
     Task<ServiceResult> Approve(string token, CancellationToken ct);
     Task<ServiceResult> RejectQuote(string token, CancellationToken ct);
     Task<ServiceResult> Document(string token, CancellationToken ct);
+    /// <summary>Online payment of an approved quote through the Asaas checkout; returns its address.</summary>
+    Task<ServiceResult> Pay(string token, CancellationToken ct);
 }
 
 public interface IChargeService
@@ -97,6 +99,11 @@ public interface IAccountService
     Task<ServiceResult> Logout(string refreshToken, CancellationToken ct);
     Task<ServiceResult> GetBusiness(CancellationToken ct);
     Task<ServiceResult> UpdateBusiness(UpdateBusinessRequest request, CancellationToken ct);
+    Task<ServiceResult> OnboardingGuide(CancellationToken ct);
+    Task<ServiceResult> MarkOnboardingGuideSeen(CancellationToken ct);
+    /// <summary>Data already checked by the caller: a PNG or JPEG of up to <see cref="BusinessLogo.MaxBytes"/>.</summary>
+    Task<ServiceResult> SetLogo(byte[] data, string contentType, CancellationToken ct);
+    Task<ServiceResult> RemoveLogo(CancellationToken ct);
 }
 
 public interface ITokenIssuer { AuthResponse Issue(User user); }

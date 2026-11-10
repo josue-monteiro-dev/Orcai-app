@@ -1,6 +1,6 @@
 namespace Orcai.Domain;
 
-public enum AppNotificationType { QuoteViewed, QuoteApproved, QuoteRejected, QuoteExpiring, ChargeOverdue, TaskDue, AppointmentSoon, WhatsAppMessage, AgentHandoff }
+public enum AppNotificationType { QuoteViewed, QuoteApproved, QuoteRejected, QuoteExpiring, ChargeOverdue, TaskDue, AppointmentSoon, WhatsAppMessage, AgentHandoff, SubscriptionPaymentFailed, ReferralReward }
 
 /// <summary>In-app message for the business owner. Not to be confused with validation notifications in INotificationContext.</summary>
 public sealed class AppNotification : TenantEntity
