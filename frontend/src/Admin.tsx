@@ -546,6 +546,8 @@ type Metrics = {
   churnedLast30Days: number;
   referred: number;
   referralRewards: number;
+  customers: number;
+  newCustomersLast30Days: number;
 };
 
 /** The platform's numbers: revenue, the trial funnel, cancellations and referrals. The owner's own business is left out. */
@@ -561,6 +563,7 @@ function MetricsTab() {
     ["Conversão do teste", `${m.trialConversion.toLocaleString("pt-BR")}%`, `dos ${m.trialsEndedLast90Days} teste(s) encerrados em 90 dias`],
     ["Novos pagantes", String(m.newPayingLast30Days), "primeiro pagamento nos últimos 30 dias"],
     ["Cancelamentos", String(m.churnedLast30Days), "período pago encerrado sem renovar, 30 dias"],
+    ["Clientes das empresas", String(m.customers), `${m.newCustomersLast30Days} novo(s) nos últimos 30 dias`],
     ["Indicações", String(m.referred), `${m.referralRewards} mês(es) grátis concedido(s)`],
   ];
   return (

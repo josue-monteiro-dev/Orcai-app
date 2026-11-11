@@ -58,6 +58,7 @@ public sealed class QuoteFlowTests
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/charges/" + chargeId + "/mark-paid", new { paymentMethod = "Cash" })).StatusCode);
         var summary = await Json(await client.GetAsync("/api/dashboard/summary"));
         Assert.Equal(185, summary.GetProperty("receivedAmount").GetDecimal()); Assert.Equal(100, summary.GetProperty("approvalRate").GetDecimal());
+        Assert.Equal(1, summary.GetProperty("customers").GetInt32()); Assert.Equal(1, summary.GetProperty("newCustomers").GetInt32());
         Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync("/api/customers/" + ids.customer)).StatusCode);
         var archived = await Json(await client.DeleteAsync("/api/products/" + ids.product)); Assert.True(archived.GetProperty("archived").GetBoolean());
         var pdf = await client.GetAsync("/api/quotes/" + id + "/pdf"); pdf.EnsureSuccessStatusCode(); Assert.Equal("application/pdf", pdf.Content.Headers.ContentType!.MediaType);

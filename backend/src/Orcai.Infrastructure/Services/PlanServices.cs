@@ -285,6 +285,11 @@ public sealed class AdminService(IApplicationDbContext db, ICurrentTenant tenant
             var checkouts = await db.BillingCheckouts.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.BusinessId) && c.PaidAt != null)
                 .Select(c => new { c.Id, c.BusinessId, c.Amount, c.Months, PaidAt = c.PaidAt!.Value }).ToListAsync(ct);
 
+            // End customers registered by the platform's businesses.
+            var customers = db.Customers.IgnoreQueryFilters().AsNoTracking().Where(c => ids.Contains(c.BusinessId));
+            var customerCount = await customers.CountAsync(ct);
+            var newCustomers = await customers.CountAsync(c => c.CreatedAt >= month, ct);
+
             var paying = businesses.Where(b => b.PaidThrough > now).ToList();
             // Monthly value of each paying business: its latest purchase spread over the months it covers.
             var mrr = paying.Sum(b => checkouts.Where(c => c.BusinessId == b.Id).OrderByDescending(c => c.PaidAt).Select(c => c.Amount / c.Months).FirstOrDefault());
@@ -306,7 +311,9 @@ public sealed class AdminService(IApplicationDbContext db, ICurrentTenant tenant
                 // Paid before and the paid period ended in the last 30 days without renewal.
                 ChurnedLast30Days = businesses.Count(b => b.PaidThrough is { } through && through <= now && through > month),
                 Referred = businesses.Count(b => b.ReferredByBusinessId != null),
-                ReferralRewards = businesses.Count(b => b.ReferralRewardedAt != null)
+                ReferralRewards = businesses.Count(b => b.ReferralRewardedAt != null),
+                Customers = customerCount,
+                NewCustomersLast30Days = newCustomers
             });
         });
 

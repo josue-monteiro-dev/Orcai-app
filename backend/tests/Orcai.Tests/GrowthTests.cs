@@ -201,6 +201,9 @@ public sealed class GrowthTests : IDisposable
         Assert.Equal(3, metrics.GetProperty("businesses").GetInt32());
         Assert.Equal(1, metrics.GetProperty("paying").GetInt32());
         Assert.Equal(24.90m, metrics.GetProperty("mrr").GetDecimal());
+        // The platform CRM customers in the owner's business are not counted.
+        Assert.Equal(1, metrics.GetProperty("customers").GetInt32());
+        Assert.Equal(1, metrics.GetProperty("newCustomersLast30Days").GetInt32());
     }
 
     [Fact]

@@ -180,6 +180,8 @@ type Summary = {
   receivedAmount: number;
   numberOfQuotes: number;
   approvalRate: number;
+  customers: number;
+  newCustomers: number;
   recentQuotes: {
     id: string;
     number: string;
@@ -223,6 +225,8 @@ export function Dashboard() {
           ["Recebido no mês", money(d.receivedAmount)],
           ["Orçamentos no mês", d.numberOfQuotes],
           ["Taxa de aprovação", d.approvalRate + "%"],
+          ["Clientes cadastrados", d.customers],
+          ["Novos clientes no mês", d.newCustomers],
         ].map(([label, value]) => (
           <Paper key={label} variant="outlined">
             <span>{label}</span>
