@@ -30,16 +30,14 @@ param whatsAppAppSecret string = ''
 param whatsAppWebhookVerifyToken string = ''
 @secure()
 param tokenEncryptionKey string = ''
-@description('Asaas checkout, same account as ClinicOS. The secrets live in the ClinicOS Key Vault and the API reads them with its managed identity.')
+@description('Asaas checkout of the Orçaí account. The secrets live in the Orçaí Key Vault and the API reads them with its managed identity.')
 param asaasEnabled bool = true
 @allowed(['Sandbox', 'Live'])
 param asaasEnvironment string = 'Live'
-param asaasKeyVaultName string = 'kv-clinicos-c691'
-param asaasKeyVaultResourceGroup string = 'rg-clinicos-c691'
-@description('Shared with ClinicOS.')
-param asaasApiKeySecretName string = 'asaas-live-api-key'
-@description('Orçaí only: the access token of the Orçaí webhook in the Asaas panel.')
-param asaasWebhookTokenSecretName string = 'orcai-asaas-webhook-token'
+param keyVaultName string = 'kv-orcai-dev-c691'
+param asaasApiKeySecretName string = 'asaas-api-key'
+@description('Access token of the Orçaí webhook in the Asaas panel.')
+param asaasWebhookTokenSecretName string = 'asaas-webhook-token'
 var tags = {
   'app-onboard-skill': 'true'
   'app-onboard-session-id': sessionId
@@ -149,7 +147,7 @@ module api './modules/api-app-service.bicep' = {
     tokenEncryptionKey: tokenEncryptionKey
     asaasEnabled: asaasEnabled
     asaasEnvironment: asaasEnvironment
-    asaasKeyVaultName: asaasKeyVaultName
+    asaasKeyVaultName: keyVaultName
     asaasApiKeySecretName: asaasApiKeySecretName
     asaasWebhookTokenSecretName: asaasWebhookTokenSecretName
   }
@@ -166,16 +164,16 @@ module roleAssignments './modules/role-assignments.bicep' = {
   }
 }
 
-module asaasSecretsAccess './modules/asaas-secrets-access.bicep' = {
-  name: 'orcai-asaas-secrets-access'
-  scope: resourceGroup(asaasKeyVaultResourceGroup)
+module keyVault './modules/key-vault.bicep' = {
+  name: 'key-vault'
+  scope: rg
   params: {
-    keyVaultName: asaasKeyVaultName
-    secretNames: [
-      asaasApiKeySecretName
-      asaasWebhookTokenSecretName
-    ]
+    name: keyVaultName
+    location: location
+    tags: tags
     apiPrincipalId: api.outputs.principalId
+    adminObjectId: entraAdminObjectId
+    adminPrincipalType: entraAdminType
   }
 }
 

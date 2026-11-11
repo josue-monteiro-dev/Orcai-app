@@ -117,19 +117,19 @@ Listas têm limite de 500 registros. Assinatura eletrônica de orçamentos e Pix
 
 Toda conta nova ganha 7 dias de teste no plano Essencial. Quando o teste (ou o período pago, mais 3 dias de tolerância) acaba, a conta continua acessível para leitura, mas criar e enviar retorna HTTP 402 até o pagamento. Contas criadas antes do teste existir ficam sem prazo. No admin, em Usuários, dá para dar mais 7 dias de teste ou liberar uma conta sem prazo.
 
-A assinatura usa o checkout hospedado do Asaas, com a mesma conta e as mesmas chaves do ClinicOS: cartão com recorrência mensal ou Pix de um mês por vez. Os dados do cartão e do pagador são digitados no Asaas e nunca chegam ao Orçaí. Cada pagamento é relido na API do Asaas e conferido (valor, forma, pagador e recorrência) antes de liberar o acesso.
+A assinatura usa o checkout hospedado do Asaas, na conta Asaas do próprio Orçaí: cartão com recorrência mensal ou Pix de um mês por vez. Os dados do cartão e do pagador são digitados no Asaas e nunca chegam ao Orçaí. Cada pagamento é relido na API do Asaas e conferido (valor, forma, pagador e recorrência) antes de liberar o acesso.
 
 Configuração (seção `Asaas`, no Azure como `Asaas__*`):
 
 - `Asaas:Enabled` e `Asaas:Environment` (`Sandbox` ou `Live`): parâmetros `asaasEnabled` e `asaasEnvironment` do Bicep (padrão: ligado, `Live`).
-- `Asaas:ApiKey`: referência ao segredo `asaas-live-api-key` do Key Vault do ClinicOS (`kv-clinicos-c691`), a mesma chave do ClinicOS.
-- `Asaas:WebhookToken`: referência ao segredo `orcai-asaas-webhook-token`, no mesmo Key Vault, exclusivo do webhook do Orçaí.
+- `Asaas:ApiKey`: referência ao segredo `asaas-api-key` do Key Vault do Orçaí (`kv-orcai-dev-c691`, no grupo `rg-orcai-dev-c691`).
+- `Asaas:WebhookToken`: referência ao segredo `asaas-webhook-token`, no mesmo Key Vault.
 - `Asaas:CheckoutAmountOverride`: opcional, só no Sandbox, para testar com um valor baixo (ex.: `5.00`).
 - `Asaas:PortalUrl`: opcional; por padrão o retorno do pagamento usa `Frontend:Origin`, que precisa ser HTTPS público.
 
-Nenhum valor secreto passa pelo deploy: a API lê os dois segredos com a identidade gerenciada, e o módulo `infra/modules/asaas-secrets-access.bicep` dá a ela o papel *Key Vault Secrets User* só nesses dois segredos. Quem roda o deploy precisa poder criar atribuições de papel no grupo `rg-clinicos-c691`.
+Nenhum valor secreto passa pelo deploy: a API lê os dois segredos com a identidade gerenciada, e o módulo `infra/modules/key-vault.bicep` cria o cofre e dá a ela o papel *Key Vault Secrets User* nele (e *Key Vault Secrets Officer* ao `entraAdminObjectId`, para gravar os segredos). Os valores são gravados à parte, por exemplo `az keyvault secret set --vault-name kv-orcai-dev-c691 --name asaas-api-key --file <arquivo>`. Depois de trocar um segredo, reinicie a API para ela reler a referência.
 
-No painel do Asaas, em Integrações > Webhooks, crie um **novo** webhook (não altere o do ClinicOS) apontando para `https://<api-do-orcai>/api/webhooks/asaas`, com o valor do segredo `orcai-asaas-webhook-token` como token de autenticação e os eventos de cobrança (`PAYMENT_*`), checkout (`CHECKOUT_*`) e assinatura (`SUBSCRIPTION_*`). Como a conta é compartilhada, cada sistema recebe também os eventos do outro e ignora o que não reconhece.
+No painel do Asaas, em Integrações > Webhooks, crie um webhook apontando para `https://<api-do-orcai>/api/webhooks/asaas`, com o valor do segredo `asaas-webhook-token` como token de autenticação e os eventos de cobrança (`PAYMENT_*`), checkout (`CHECKOUT_*`) e assinatura (`SUBSCRIPTION_*`).
 
 ## Cobrança no link do orçamento (Asaas, subcontas)
 
