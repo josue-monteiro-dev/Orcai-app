@@ -1157,6 +1157,9 @@ namespace Orcai.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<int>("MonthlyQuotes")
+                        .HasColumnType("integer");
+
                     b.Property<int>("MonthlyWhatsAppMessages")
                         .HasColumnType("integer");
 
@@ -1164,6 +1167,9 @@ namespace Orcai.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
+
+                    b.Property<int>("SemiannualDiscountPercent")
+                        .HasColumnType("integer");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
@@ -1183,24 +1189,45 @@ namespace Orcai.Infrastructure.Migrations
                         new
                         {
                             Code = "essential",
-                            AnnualDiscountPercent = 0,
-                            Description = "A IA escreve a mensagem do orçamento; você revisa, copia e envia.",
+                            AnnualDiscountPercent = 18,
+                            Description = "Para quem envia poucos orçamentos por mês: até 15 orçamentos, com a IA escrevendo a mensagem de envio.",
                             IncludesAgent = false,
                             IsActive = true,
                             MessageModelId = new Guid("6f0f7d2a-3c61-4a0e-9c55-0a1b7e2d4c01"),
                             MonthlyAgentConversations = 0,
-                            MonthlyAiMessages = 50,
+                            MonthlyAiMessages = 20,
                             MonthlyPrice = 24.90m,
+                            MonthlyQuotes = 15,
                             MonthlyWhatsAppMessages = 0,
-                            Name = "Essencial",
+                            Name = "Básico",
+                            SemiannualDiscountPercent = 12,
                             SortOrder = 1,
+                            UpdatedAt = new DateTime(2026, 11, 4, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "professional",
+                            AnnualDiscountPercent = 18,
+                            Badge = "Mais escolhido",
+                            Description = "Para quem envia mais de 15 orçamentos por mês: orçamentos ilimitados e mais mensagens escritas pela IA.",
+                            IncludesAgent = false,
+                            IsActive = true,
+                            MessageModelId = new Guid("6f0f7d2a-3c61-4a0e-9c55-0a1b7e2d4c01"),
+                            MonthlyAgentConversations = 0,
+                            MonthlyAiMessages = 100,
+                            MonthlyPrice = 44.90m,
+                            MonthlyQuotes = 0,
+                            MonthlyWhatsAppMessages = 0,
+                            Name = "Profissional",
+                            SemiannualDiscountPercent = 12,
+                            SortOrder = 2,
                             UpdatedAt = new DateTime(2026, 11, 4, 0, 0, 0, 0, DateTimeKind.Utc)
                         },
                         new
                         {
                             Code = "agent",
                             AgentModelId = new Guid("6f0f7d2a-3c61-4a0e-9c55-0a1b7e2d4c01"),
-                            AnnualDiscountPercent = 10,
+                            AnnualDiscountPercent = 18,
                             Badge = "Mais completo",
                             Description = "A IA atende seus clientes no WhatsApp da empresa, responde automaticamente e envia orçamentos com os preços do seu catálogo.",
                             IncludesAgent = true,
@@ -1209,9 +1236,11 @@ namespace Orcai.Infrastructure.Migrations
                             MonthlyAgentConversations = 150,
                             MonthlyAiMessages = 200,
                             MonthlyPrice = 79.90m,
+                            MonthlyQuotes = 0,
                             MonthlyWhatsAppMessages = 950,
                             Name = "Agente",
-                            SortOrder = 2,
+                            SemiannualDiscountPercent = 12,
+                            SortOrder = 3,
                             UpdatedAt = new DateTime(2026, 11, 4, 0, 0, 0, 0, DateTimeKind.Utc)
                         });
                 });
@@ -1372,12 +1401,22 @@ namespace Orcai.Infrastructure.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("DeliveryDays")
+                        .HasColumnType("integer");
+
                     b.Property<decimal>("Discount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
                     b.Property<DateOnly>("ExpirationDate")
                         .HasColumnType("date");
+
+                    b.Property<bool>("HideItemPrices")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("InternalNotes")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.Property<DateOnly>("IssueDate")
                         .HasColumnType("date");
@@ -1399,6 +1438,10 @@ namespace Orcai.Infrastructure.Migrations
                     b.Property<DateTime?>("RespondedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal>("Shipping")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1406,6 +1449,14 @@ namespace Orcai.Infrastructure.Migrations
                     b.Property<decimal>("Subtotal")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Terms")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("Title")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.Property<decimal>("Total")
                         .HasPrecision(18, 2)
@@ -1488,6 +1539,36 @@ namespace Orcai.Infrastructure.Migrations
                     b.HasIndex("QuoteId", "BusinessId");
 
                     b.ToTable("QuoteItems");
+                });
+
+            modelBuilder.Entity("Orcai.Domain.QuoteMonthlyUsage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Created")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "BusinessId");
+
+                    b.HasIndex("BusinessId", "CreatedAt");
+
+                    b.HasIndex("BusinessId", "Month")
+                        .IsUnique();
+
+                    b.ToTable("QuoteMonthlyUsages");
                 });
 
             modelBuilder.Entity("Orcai.Domain.RefreshToken", b =>
@@ -1933,6 +2014,15 @@ namespace Orcai.Infrastructure.Migrations
                         .HasForeignKey("QuoteId", "BusinessId")
                         .HasPrincipalKey("Id", "BusinessId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Orcai.Domain.QuoteMonthlyUsage", b =>
+                {
+                    b.HasOne("Orcai.Domain.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

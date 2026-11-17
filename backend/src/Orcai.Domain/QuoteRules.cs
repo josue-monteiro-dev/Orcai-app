@@ -22,7 +22,8 @@ public static class QuoteRules
         quote.Subtotal = quote.Items.Sum(x => Round(x.Quantity * x.UnitPrice));
         var net = quote.Items.Sum(x => x.Total);
         if (quote.Discount < 0 || quote.Discount > net) throw new BusinessRuleException("Desconto do orçamento excede o valor dos itens.");
-        quote.Total = net - quote.Discount;
+        if (quote.Shipping < 0 || quote.Shipping > 999999999) throw new BusinessRuleException("Frete inválido.");
+        quote.Total = net - quote.Discount + quote.Shipping;
         if (quote.Total > 999999999999m || quote.Subtotal > 999999999999m) throw new BusinessRuleException("Valor do orçamento acima do limite.");
     }
     public static QuoteStatus Status(Quote quote, DateOnly today) =>

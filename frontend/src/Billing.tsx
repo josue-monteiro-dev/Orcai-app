@@ -5,9 +5,12 @@ import { CreditCard, Pix, WhatsApp } from "@mui/icons-material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { money } from "./format";
+import { offeredPeriods, periodMonths, periodName, periodPrice, type BillingPeriod, type PeriodPrices } from "./planApi";
 
 export type BillingOverview = {
   checkoutAvailable: boolean;
+  /** Platform admin account: never pays, so no trial, expiry or plan offer. */
+  exempt: boolean;
   planCode: string;
   trialEndsAt: string | null;
   paidThrough: string | null;
@@ -18,24 +21,26 @@ export type BillingOverview = {
   expired: boolean;
   onTrial: boolean;
   recurringPlanCode: string | null;
-  /** 1 (monthly) or 12 (annual) for the active card subscription. */
+  /** 1 (monthly), 6 (semiannual) or 12 (annual) for the active card subscription. */
   recurringMonths: number | null;
   canRenewPix: boolean;
   pending: { planCode: string; method: "Card" | "Pix"; months: number; checkoutUrl: string } | null;
   /** Right of withdrawal: the latest purchase can be undone, with a full refund, until this moment. */
   withdrawal: { until: string; amount: number; planCode: string; months: number } | null;
-  plans: {
+  plans: ({
     code: string;
     name: string;
-    monthlyPrice: number;
     includesAgent: boolean;
-    /** Twelve months with the discount; null when the plan has no annual option. */
-    annualPrice: number | null;
-    annualDiscountPercent: number;
-  }[];
+    /** Quotes per month; 0 means no limit. */
+    monthlyQuotes: number;
+  } & PeriodPrices)[];
 };
 
-type Period = "monthly" | "annual";
+const cardChip: Record<number, string> = { 6: "Cartão semestral ativo", 12: "Cartão anual ativo" };
+const cardRenewal: Record<number, string> = { 6: "a cada 6 meses", 12: "uma vez por ano" };
+const pixLabel: Record<BillingPeriod, string> = { monthly: "Pagar 1 mês no Pix", semiannual: "Pagar 6 meses no Pix", annual: "Pagar 1 ano no Pix" };
+const cardLabel: Record<BillingPeriod, string> = { monthly: "Assinar no cartão", semiannual: "Assinar semestral no cartão", annual: "Assinar anual no cartão" };
+const priceUnit: Record<BillingPeriod, string> = { monthly: "/mês", semiannual: "/6 meses", annual: "/ano" };
 
 export const supportWhatsApp = "https://wa.me/5517991055302";
 const day = 24 * 60 * 60 * 1000;
@@ -93,9 +98,9 @@ export function SubscriptionPanel() {
     void cache.invalidateQueries({ queryKey: ["billing"] });
     void cache.invalidateQueries({ queryKey: ["plan"] });
   };
-  const [period, setPeriod] = useState<Period>("monthly");
+  const [chosen, setPeriod] = useState<BillingPeriod>("monthly");
   const start = useMutation({
-    mutationFn: (v: { planCode: string; method: "card" | "pix"; period: Period }) =>
+    mutationFn: (v: { planCode: string; method: "card" | "pix"; period: BillingPeriod }) =>
       api<{ url: string }>("/billing/checkout", { method: "POST", body: JSON.stringify(v) }),
     onSuccess: (result) => window.location.assign(result.url),
   });
@@ -129,25 +134,26 @@ export function SubscriptionPanel() {
   const busy = start.isPending || sync.isPending || cancel.isPending || withdraw.isPending;
   // The deadline is the start of the day after the last one; show the last day itself.
   const withdrawalLastDay = d.withdrawal ? new Date(new Date(d.withdrawal.until).getTime() - 1).toLocaleDateString("pt-BR") : "";
-  const annualDiscount = Math.max(0, ...d.plans.map((plan) => (plan.annualPrice ? plan.annualDiscountPercent : 0)));
-  const annual = period === "annual" && annualDiscount > 0;
-  const shownPlans = annual ? d.plans.filter((plan) => plan.annualPrice) : d.plans;
+  const periods = offeredPeriods(d.plans);
+  const period = periods.some((x) => x.period === chosen) ? chosen : "monthly";
+  const months = periodMonths[period];
+  const shownPlans = d.plans.filter((plan) => periodPrice(plan, period) != null);
 
   return (
     <Paper variant="outlined" sx={{ p: 3 }}>
       <Stack spacing={2}>
         <div className="subscription-head">
           <h2>Assinatura</h2>
-          {d.unlimited ? (
-            <Chip size="small" label="Acesso liberado" color="success" />
-          ) : d.expired ? (
-            <Chip size="small" label="Acesso vencido" color="warning" />
-          ) : d.recurringPlanCode ? (
+          {d.recurringPlanCode ? (
             <Chip
               size="small"
-              label={d.recurringMonths === 12 ? "Cartão anual ativo" : "Cartão recorrente ativo"}
+              label={cardChip[d.recurringMonths ?? 1] ?? "Cartão recorrente ativo"}
               color="success"
             />
+          ) : d.unlimited ? (
+            <Chip size="small" label={d.exempt ? "Conta de administrador" : "Acesso liberado"} color="success" />
+          ) : d.expired ? (
+            <Chip size="small" label="Acesso vencido" color="warning" />
           ) : paid ? (
             <Chip size="small" label="Pago" color="success" />
           ) : (
@@ -156,11 +162,13 @@ export function SubscriptionPanel() {
         </div>
         <p className="plan-copy">
           {d.unlimited
-            ? "Sua conta está liberada sem prazo."
+            ? d.exempt
+              ? "Conta de administrador: sem cobrança de assinatura."
+              : "Sua conta está liberada sem prazo."
             : d.expired
               ? "Seus dados continuam salvos. Assine para voltar a criar e enviar orçamentos."
               : paid
-                ? `Pago até ${date(d.paidThrough!)}.${d.recurringPlanCode ? ` A renovação é automática no cartão, ${d.recurringMonths === 12 ? "uma vez por ano" : "todo mês"}.` : " Renove com Pix nos 7 dias antes do vencimento."}`
+                ? `Pago até ${date(d.paidThrough!)}.${d.recurringPlanCode ? ` A renovação é automática no cartão, ${cardRenewal[d.recurringMonths ?? 1] ?? "todo mês"}.` : " Renove com Pix nos 7 dias antes do vencimento."}`
                 : d.onTrial && d.trialEndsAt
                   ? `Seu teste grátis vai até ${date(d.trialEndsAt)}. Assine quando quiser; o pagamento começa a contar a partir de hoje.`
                   : ""}
@@ -216,10 +224,34 @@ export function SubscriptionPanel() {
             no Pix, em instantes; no cartão, pode levar até duas faturas para aparecer.
           </Alert>
         )}
+        {cancel.isSuccess && !d.recurringPlanCode && (
+          <Alert severity="success">
+            Assinatura cancelada. Não haverá novas cobranças no cartão
+            {paid ? ` e você continua com acesso até ${date(d.paidThrough!)}` : ""}.
+          </Alert>
+        )}
         {[start.error, sync.error, cancel.error, withdraw.error].map(
           (error, i) => error && <Alert key={i} severity="error">{error.message}</Alert>,
         )}
-        {!d.checkoutAvailable ? (
+        {d.recurringPlanCode ? (
+          <div>
+            <Button
+              color="error"
+              variant="outlined"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Cancelar a assinatura? Não haverá novas cobranças no cartão${paid ? ` e você continua com acesso até ${date(d.paidThrough!)}` : ""}.`,
+                  )
+                )
+                  cancel.mutate();
+              }}
+            >
+              Cancelar assinatura
+            </Button>
+          </div>
+        ) : d.exempt ? null : !d.checkoutAvailable ? (
           <Alert
             severity="info"
             action={
@@ -231,84 +263,81 @@ export function SubscriptionPanel() {
             O pagamento online ainda não está disponível. Fale com a gente para
             assinar.
           </Alert>
-        ) : d.recurringPlanCode ? (
-          <div>
-            <Button
-              color="error"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm("Cancelar a renovação automática? Você continua com acesso até o fim do período pago."))
-                  cancel.mutate();
-              }}
-            >
-              Cancelar renovação automática
-            </Button>
-          </div>
         ) : (
           <Stack spacing={2}>
-            {annualDiscount > 0 && (
-              <ToggleButtonGroup
-                exclusive
-                size="small"
-                value={period}
-                onChange={(_, value: Period | null) => value && setPeriod(value)}
-                aria-label="Período de pagamento"
-                sx={{ alignSelf: "flex-start" }}
-              >
-                <ToggleButton value="monthly">Mensal</ToggleButton>
-                <ToggleButton value="annual">Anual · {annualDiscount}% off</ToggleButton>
-              </ToggleButtonGroup>
-            )}
+            {periods.length > 1 && <PeriodToggle periods={periods} value={period} onChange={setPeriod} />}
             <div className="subscription-plans">
               {shownPlans.map((plan) => (
                 <Paper key={plan.code} variant="outlined" className="subscription-plan">
                   <strong>{plan.name}</strong>
-                  {annual && plan.annualPrice ? (
-                    <>
-                      <span className="subscription-price">
-                        {money(plan.annualPrice)}
-                        <small>/ano</small>
-                      </span>
-                      <span className="subscription-saving">
-                        Equivale a {money(plan.annualPrice / 12)}/mês · economia de{" "}
-                        {money(plan.monthlyPrice * 12 - plan.annualPrice)} por ano
-                      </span>
-                    </>
-                  ) : (
-                    <span className="subscription-price">
-                      {money(plan.monthlyPrice)}
-                      <small>/mês</small>
+                  <span className="subscription-price">
+                    {money(periodPrice(plan, period)!)}
+                    <small>{priceUnit[period]}</small>
+                  </span>
+                  {months > 1 && (
+                    <span className="subscription-saving">
+                      Equivale a {money(periodPrice(plan, period)! / months)}/mês · economia de{" "}
+                      {money(plan.monthlyPrice * months - periodPrice(plan, period)!)} {months === 12 ? "por ano" : "por semestre"}
                     </span>
                   )}
+                  <span className="subscription-saving">
+                    {plan.monthlyQuotes > 0 ? `Até ${plan.monthlyQuotes} orçamentos por mês` : "Orçamentos ilimitados"}
+                  </span>
                   {plan.code === d.planCode && paid && <Chip size="small" label="Plano atual" />}
                   <Button
                     variant="contained"
                     startIcon={<CreditCard />}
                     disabled={busy}
-                    onClick={() => start.mutate({ planCode: plan.code, method: "card", period: annual ? "annual" : "monthly" })}
+                    onClick={() => start.mutate({ planCode: plan.code, method: "card", period })}
                   >
-                    {annual ? "Assinar anual no cartão" : "Assinar no cartão"}
+                    {cardLabel[period]}
                   </Button>
                   <Button
                     variant="outlined"
                     startIcon={<Pix />}
                     disabled={busy || !d.canRenewPix}
-                    onClick={() => start.mutate({ planCode: plan.code, method: "pix", period: annual ? "annual" : "monthly" })}
+                    onClick={() => start.mutate({ planCode: plan.code, method: "pix", period })}
                   >
-                    {annual ? "Pagar 1 ano no Pix" : "Pagar 1 mês no Pix"}
+                    {pixLabel[period]}
                   </Button>
                 </Paper>
               ))}
             </div>
           </Stack>
         )}
-        <small className="metric-note">
+        {!d.exempt && <small className="metric-note">
           Pagamento processado pelo Asaas. No cartão, a cobrança é automática a
-          cada mês ou, no plano anual, uma vez por ano; no Pix, você paga um
+          cada mês, a cada 6 meses ou uma vez por ano, conforme o período; no Pix, você paga um
           período por vez. Em até 7 dias depois de cada compra você pode desistir
-          e receber o valor de volta.
-        </small>
+          e receber o valor de volta. Você pode cancelar a assinatura a qualquer
+          momento aqui mesmo, sem multa; o acesso continua até o fim do período pago.
+        </small>}
       </Stack>
     </Paper>
+  );
+}
+
+/** Monthly, semiannual and annual, each with its discount. Shared by the subscription panel and the public pricing. */
+export function PeriodToggle({ periods, value, onChange }: {
+  periods: { period: BillingPeriod; discount: number }[];
+  value: BillingPeriod;
+  onChange: (period: BillingPeriod) => void;
+}) {
+  return (
+    <ToggleButtonGroup
+      exclusive
+      size="small"
+      value={value}
+      onChange={(_, next: BillingPeriod | null) => next && onChange(next)}
+      aria-label="Período de pagamento"
+      sx={{ alignSelf: "flex-start" }}
+    >
+      {periods.map((x) => (
+        <ToggleButton key={x.period} value={x.period}>
+          {periodName[x.period]}
+          {x.discount > 0 && ` · ${x.discount}% off`}
+        </ToggleButton>
+      ))}
+    </ToggleButtonGroup>
   );
 }

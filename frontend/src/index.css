@@ -1564,6 +1564,14 @@ th {
   line-height: 1.6;
   margin: 0;
 }
+.pricing-periods {
+  display: flex;
+  justify-content: center;
+  margin-top: 48px;
+}
+.pricing-periods + .pricing {
+  margin-top: 24px;
+}
 .pricing {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));

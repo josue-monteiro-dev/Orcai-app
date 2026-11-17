@@ -1,6 +1,5 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Orcai.Application;
 using Orcai.Domain;
 namespace Orcai.Infrastructure.Services;
@@ -18,9 +17,9 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
             if (status == QuoteStatus.Expired) query = query.Where(x => x.Status == QuoteStatus.Expired || (x.Status == QuoteStatus.Sent || x.Status == QuoteStatus.Viewed) && x.ExpirationDate < today);
             else if (status != null) { query = query.Where(x => x.Status == status); if (status is QuoteStatus.Sent or QuoteStatus.Viewed) query = query.Where(x => x.ExpirationDate >= today); }
             var joined = query.Join(db.Customers, q => q.CustomerId, c => c.Id, (q, c) => new { Quote = q, Customer = c.Name });
-            if (!string.IsNullOrWhiteSpace(search)) { var term = search.Trim().ToLower(); joined = joined.Where(x => x.Quote.Number.ToLower().Contains(term) || x.Customer.ToLower().Contains(term)); }
+            if (!string.IsNullOrWhiteSpace(search)) { var term = search.Trim().ToLower(); joined = joined.Where(x => x.Quote.Number.ToLower().Contains(term) || x.Customer.ToLower().Contains(term) || x.Quote.Title != null && x.Quote.Title.ToLower().Contains(term)); }
             var rows = await joined.OrderByDescending(x => x.Quote.CreatedAt).Take(500).ToListAsync(ct);
-            return Ok(rows.Select(x => new { x.Quote.Id, x.Quote.Number, x.Quote.CustomerId, CustomerName = x.Customer, x.Quote.IssueDate, x.Quote.ExpirationDate, x.Quote.Total, Status = QuoteRules.Status(x.Quote, today) }));
+            return Ok(rows.Select(x => new { x.Quote.Id, x.Quote.Number, x.Quote.Title, x.Quote.CustomerId, CustomerName = x.Customer, x.Quote.IssueDate, x.Quote.ExpirationDate, x.Quote.Total, Status = QuoteRules.Status(x.Quote, today) }));
         });
 
     public Task<ServiceResult> Get(Guid id, CancellationToken ct) => Execute(async () =>
@@ -45,7 +44,7 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
             if (q.Status != QuoteStatus.Draft) return Reject("Apenas rascunhos podem ser editados. Duplique para fazer uma nova proposta.", NotificationKind.Conflict);
             var error = await CheckReferences(r, db, ct); if (error != null) return error;
             var oldItems = q.Items.ToArray();
-            Apply(r, q);
+            Apply(r, q, await CatalogMatches(r, ct));
             db.QuoteItems.RemoveRange(oldItems);
             db.QuoteItems.AddRange(q.Items);
             await db.SaveChangesAsync(ct);
@@ -100,7 +99,8 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
             var linked = q.Items.Where(x => x.ProductServiceId != null).Select(x => x.ProductServiceId!.Value).Distinct().ToArray();
             var active = (await db.Products.AsNoTracking().Where(x => linked.Contains(x.Id) && x.Active).Select(x => x.Id).ToListAsync(ct)).ToHashSet();
             var r = new QuoteRequest(q.CustomerId, BusinessDate.Today.AddDays((await config.Business(ct)).DefaultQuoteValidityDays), q.Discount, q.Notes,
-                q.Items.OrderBy(x => x.Position).Select(x => new QuoteItemRequest(x.ProductServiceId is Guid product && active.Contains(product) ? product : null, x.Description, x.Quantity, x.UnitPrice, x.Discount)).ToList());
+                q.Items.OrderBy(x => x.Position).Select(x => new QuoteItemRequest(x.ProductServiceId is Guid product && active.Contains(product) ? product : null, x.Description, x.Quantity, x.UnitPrice, x.Discount)).ToList(),
+                q.Title, q.DeliveryDays, q.Shipping, q.Terms, q.InternalNotes, q.HideItemPrices);
             return await Create(r, db, tenant, ct);
         });
 
@@ -113,15 +113,36 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
             notifications.Add(nameof(r.Items), "Produto/serviço inválido ou inativo.");
         return notifications.HasNotifications ? Invalid() : null;
     }
-    private static void Apply(QuoteRequest r, Quote q)
+    private static string CatalogName(QuoteItemRequest x) { var name = x.Description.Trim(); return name.Length > 160 ? name[..160] : name; }
+    /// <summary>Catalog items that already carry the name of an item the user asked to keep, so saving twice does not duplicate them.</summary>
+    private async Task<Dictionary<string, Guid>> CatalogMatches(QuoteRequest r, CancellationToken ct)
     {
+        var names = r.Items.Where(x => x.SaveToCatalog && x.ProductServiceId == null).Select(x => CatalogName(x).ToLower()).Distinct().ToArray();
+        if (names.Length == 0) return [];
+        var found = await db.Products.AsNoTracking().Where(x => x.Active && names.Contains(x.Name.ToLower())).Select(x => new { x.Id, x.Name }).ToListAsync(ct);
+        return found.GroupBy(x => x.Name.ToLower()).ToDictionary(x => x.Key, x => x.First().Id);
+    }
+    private void Apply(QuoteRequest r, Quote q, Dictionary<string, Guid> catalog)
+    {
+        static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         q.CustomerId = r.CustomerId; q.ExpirationDate = r.ExpirationDate; q.Discount = r.Discount; q.Notes = r.Notes; q.UpdatedAt = DateTime.UtcNow;
+        q.Title = Text(r.Title); q.DeliveryDays = r.DeliveryDays; q.Shipping = r.Shipping; q.Terms = Text(r.Terms); q.InternalNotes = Text(r.InternalNotes); q.HideItemPrices = r.HideItemPrices;
+        catalog = new(catalog);
+        Guid? Product(QuoteItemRequest x)
+        {
+            if (x.ProductServiceId != null || !x.SaveToCatalog) return x.ProductServiceId;
+            var name = CatalogName(x);
+            if (catalog.TryGetValue(name.ToLower(), out var known)) return known;
+            var product = new ProductService { BusinessId = q.BusinessId, Name = name, UnitPrice = x.UnitPrice };
+            db.Products.Add(product);
+            return catalog[name.ToLower()] = product.Id;
+        }
         q.Items = r.Items.Select((x, position) => new QuoteItem
         {
             BusinessId = q.BusinessId,
             QuoteId = q.Id,
             Position = position,
-            ProductServiceId = x.ProductServiceId,
+            ProductServiceId = Product(x),
             Description = x.Description.Trim(),
             Quantity = x.Quantity,
             UnitPrice = x.UnitPrice,
@@ -131,18 +152,37 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
     }
     private async Task<ServiceResult> Create(QuoteRequest r, IApplicationDbContext db, ICurrentTenant tenant, CancellationToken ct)
     {
-        if (tenant.BusinessId is null) return Forbid();
-        for (var attempt = 0; attempt < 5; attempt++)
+        if (tenant.BusinessId is not Guid businessId) return Forbid();
+        var plan = await config.CurrentPlan(ct);
+        var catalog = await CatalogMatches(r, ct);
+
+        // Taking the number first locks the business row until the commit (an UPDATE holds it): creations of one
+        // business run one at a time, on any instance, so parallel requests cannot pass the monthly limit or take
+        // the same number. A rejection rolls the number back. Joins the caller's transaction when there is one
+        // (the agent commits the quote together with its reply).
+        await using var transaction = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await db.Businesses.Where(x => x.Id == businessId).ExecuteUpdateAsync(s => s.SetProperty(x => x.NextQuoteNumber, x => x.NextQuoteNumber + 1), ct);
+        // Read outside the change tracker, so a Business loaded earlier in this scope cannot give a stale number.
+        var number = await db.Businesses.Where(x => x.Id == businessId).Select(x => x.NextQuoteNumber).SingleAsync(ct) - 1;
+
+        var month = PlanUsage.Month(BusinessDate.Today);
+        var usage = await db.QuoteMonthlyUsages.SingleOrDefaultAsync(x => x.Month == month, ct);
+        if (plan.MonthlyQuotes > 0 && (usage?.Created ?? 0) >= plan.MonthlyQuotes)
+            return Reject($"Seu plano inclui {plan.MonthlyQuotes} orçamentos por mês e todos foram usados. Mude de plano em Plano e pagamento para criar mais.", NotificationKind.Conflict);
+        if (usage == null) db.QuoteMonthlyUsages.Add(new QuoteMonthlyUsage { BusinessId = businessId, Month = month, Created = 1 });
+        else usage.Created++;
+
+        if (db.Businesses.Local.FirstOrDefault(x => x.Id == businessId) is { } tracked)
         {
-            var business = await db.Businesses.SingleAsync(ct);
-            var quote = new Quote { BusinessId = business.Id, Number = "ORC-" + business.NextQuoteNumber.ToString("D6"), IssueDate = BusinessDate.Today };
-            business.NextQuoteNumber++;
-            Apply(r, quote); db.Quotes.Add(quote);
-            try { await db.SaveChangesAsync(ct); return Created("/api/quotes/" + quote.Id, await Detail(quote, db, ct)); }
-            catch (DbUpdateConcurrencyException) { db.ClearTracking(); }
-            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Quotes_BusinessId_Number" }) { db.ClearTracking(); }
+            var next = db.Businesses.Entry(tracked).Property(x => x.NextQuoteNumber);
+            next.CurrentValue = next.OriginalValue = number + 1;
+            next.IsModified = false;
         }
-        return Reject("Outra criação ocorreu ao mesmo tempo. Tente novamente.", NotificationKind.Conflict);
+        var quote = new Quote { BusinessId = businessId, Number = "ORC-" + number.ToString("D6"), IssueDate = BusinessDate.Today };
+        Apply(r, quote, catalog); db.Quotes.Add(quote);
+        await db.SaveChangesAsync(ct);
+        if (transaction != null) await transaction.CommitAsync(ct);
+        return Created("/api/quotes/" + quote.Id, await Detail(quote, db, ct));
     }
     public static async Task<object> Detail(Quote q, IApplicationDbContext db, CancellationToken ct)
     {
@@ -163,6 +203,12 @@ public sealed class QuoteService(IApplicationDbContext db, ICurrentTenant tenant
             q.Discount,
             q.Total,
             q.Notes,
+            q.Title,
+            q.DeliveryDays,
+            q.Shipping,
+            q.Terms,
+            q.InternalNotes,
+            q.HideItemPrices,
             q.PublicToken,
             q.RespondedAt,
             Items = q.Items.OrderBy(x => x.Position).Select(x => new { x.Id, x.ProductServiceId, x.Description, x.Quantity, x.UnitPrice, x.Discount, x.Total })

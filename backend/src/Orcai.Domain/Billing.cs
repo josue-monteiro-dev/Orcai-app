@@ -13,7 +13,7 @@ public sealed class BillingCheckout : TenantEntity
     public BillingMethod Method { get; set; }
     /// <summary>Plan price frozen at the moment of purchase: later price edits do not change this contract.</summary>
     public decimal Amount { get; set; }
-    /// <summary>Months each charge covers: 1 (monthly) or 12 (annual, with the plan's discount).</summary>
+    /// <summary>Months each charge covers: 1 (monthly), 6 (semiannual) or 12 (annual), the longer ones with the plan's discount.</summary>
     public int Months { get; set; } = 1;
     public BillingCheckoutStatus Status { get; set; } = BillingCheckoutStatus.Creating;
     public string? ProviderCheckoutId { get; set; }
@@ -55,7 +55,25 @@ public static class BillingRules
     public const int GraceDays = 3;
     /// <summary>A Pix month can be paid ahead only this close to the end of the current one.</summary>
     public const int PixRenewalWindowDays = 7;
+    public const int SemiannualMonths = 6;
     public const int AnnualMonths = 12;
+
+    /// <summary>Months one charge covers for a period chosen at checkout: "monthly" (or none), "semiannual" or "annual".</summary>
+    public static int? MonthsFor(string? period) => period switch
+    {
+        null or "monthly" => 1,
+        "semiannual" => SemiannualMonths,
+        "annual" => AnnualMonths,
+        _ => null
+    };
+
+    /// <summary>Asaas subscription cycle for a card recurrence of <paramref name="months"/>.</summary>
+    public static string AsaasCycle(int months) => months switch
+    {
+        AnnualMonths => "YEARLY",
+        SemiannualMonths => "SEMIANNUALLY",
+        _ => "MONTHLY"
+    };
     /// <summary>Right of withdrawal (CDC art. 49): a purchase made online can be undone, with a full refund, within 7 days.</summary>
     public const int WithdrawalDays = 7;
 

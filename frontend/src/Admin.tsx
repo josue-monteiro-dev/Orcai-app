@@ -39,6 +39,9 @@ type PlanRow = {
   badge: string | null;
   monthlyPrice: number;
   annualDiscountPercent: number;
+  semiannualDiscountPercent: number;
+  /** Quotes per month; 0 means no limit. */
+  monthlyQuotes: number;
   monthlyAiMessages: number;
   monthlyAgentConversations: number;
   monthlyWhatsAppMessages: number;
@@ -669,6 +672,8 @@ const emptyPlan: PlanRow = {
   badge: null,
   monthlyPrice: 0,
   annualDiscountPercent: 0,
+  semiannualDiscountPercent: 0,
+  monthlyQuotes: 0,
   monthlyAiMessages: 0,
   monthlyAgentConversations: 0,
   monthlyWhatsAppMessages: 0,
@@ -701,7 +706,7 @@ function PlansTab() {
               {x.name} · {money(x.monthlyPrice)}/mês
             </h3>
             <p>
-              {x.monthlyAiMessages} mensagens com IA
+              {x.monthlyQuotes > 0 ? `${x.monthlyQuotes} orçamentos` : "Orçamentos ilimitados"} · {x.monthlyAiMessages} mensagens com IA
               {x.includesAgent &&
                 ` · ${x.monthlyAgentConversations} conversas · ${x.monthlyWhatsAppMessages} envios`}
             </p>
@@ -825,12 +830,20 @@ function PlanDialog({
           />
           {number("monthlyPrice", "Preço mensal (R$)")}
           {number(
+            "semiannualDiscountPercent",
+            "Desconto no plano semestral (%)",
+            form.semiannualDiscountPercent > 0
+              ? `6 meses por ${money(Math.round(form.monthlyPrice * 6 * (100 - form.semiannualDiscountPercent)) / 100)}. Use 0 para não oferecer plano semestral.`
+              : "Use 0 para não oferecer plano semestral.",
+          )}
+          {number(
             "annualDiscountPercent",
             "Desconto no plano anual (%)",
             form.annualDiscountPercent > 0
               ? `12 meses por ${money(Math.round(form.monthlyPrice * 12 * (100 - form.annualDiscountPercent)) / 100)}. Use 0 para não oferecer plano anual.`
               : "Use 0 para não oferecer plano anual.",
           )}
+          {number("monthlyQuotes", "Orçamentos por mês", "Use 0 para orçamentos ilimitados.")}
           {number("monthlyAiMessages", "Mensagens com IA por mês")}
           {modelSelect("messageModelId", "Modelo das mensagens")}
           <FormControlLabel

@@ -162,6 +162,61 @@ public sealed class QuoteLifecycleTests
         Assert.Equal("Fora de linha", copy[1].GetProperty("description").GetString());
     }
 
+    [Fact]
+    public async Task ExtraFieldsReachTheCustomerExceptInternalNotesAndHiddenPrices()
+    {
+        using var root = new ApiFactory(); using var client = root.CreateReadyClient();
+        await CatalogTests.Register(client, "campos");
+        var request = new QuoteRequest(await Customer(client), BusinessDate.Today.AddDays(7), 10, null,
+            [new(null, "Pintura", 2, 100, 0), new(null, "Massa", 1, 50, 5)],
+            Title: "  Reforma da sala ", DeliveryDays: 5, Shipping: 30, Terms: "50% na aprovação", InternalNotes: "MARGEM APERTADA", HideItemPrices: true);
+        var created = await Json(await client.PostAsJsonAsync("/api/quotes", request));
+        var id = created.GetProperty("id").GetGuid();
+        // 200 + 45 of items, minus 10 of discount, plus 30 of shipping.
+        Assert.Equal(265m, created.GetProperty("total").GetDecimal());
+        Assert.Equal("Reforma da sala", created.GetProperty("title").GetString());
+        Assert.Equal("MARGEM APERTADA", created.GetProperty("internalNotes").GetString());
+        Assert.Contains(id, (await Json(await client.GetAsync("/api/quotes?search=reforma"))).EnumerateArray().Select(x => x.GetProperty("id").GetGuid()));
+
+        await Json(await client.PostAsync($"/api/quotes/{id}/send", null));
+        var response = await client.GetAsync($"/api/public/quotes/{created.GetProperty("publicToken").GetString()}");
+        var body = await response.Content.ReadAsStringAsync();
+        var seen = JsonDocument.Parse(body).RootElement;
+        Assert.DoesNotContain("MARGEM", body);
+        Assert.Equal(265m, seen.GetProperty("total").GetDecimal());
+        Assert.Equal(30m, seen.GetProperty("shipping").GetDecimal());
+        Assert.Equal(5, seen.GetProperty("deliveryDays").GetInt32());
+        Assert.Equal("50% na aprovação", seen.GetProperty("terms").GetString());
+        Assert.All(seen.GetProperty("items").EnumerateArray(), x => { Assert.Equal(0m, x.GetProperty("unitPrice").GetDecimal()); Assert.Equal(0m, x.GetProperty("total").GetDecimal()); });
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/quotes/{id}/pdf")).StatusCode);
+
+        var copy = await Json(await client.PostAsync($"/api/quotes/{id}/duplicate", null));
+        Assert.Equal("Reforma da sala", copy.GetProperty("title").GetString());
+        Assert.Equal(265m, copy.GetProperty("total").GetDecimal());
+    }
+
+    [Fact]
+    public async Task ItemTypedByHandCanBeKeptInTheCatalogOnce()
+    {
+        using var root = new ApiFactory(); using var client = root.CreateReadyClient();
+        await CatalogTests.Register(client, "catalogo");
+        var customer = await Customer(client);
+        QuoteRequest Quote() => Request(customer, new QuoteItemRequest(null, "Troca de torneira", 2, 80, 0, SaveToCatalog: true), new QuoteItemRequest(null, "troca de torneira", 1, 80, 0, SaveToCatalog: true), new QuoteItemRequest(null, "Visita", 1, 50, 0));
+        var first = (await Json(await client.PostAsJsonAsync("/api/quotes", Quote()))).GetProperty("items");
+        var second = (await Json(await client.PostAsJsonAsync("/api/quotes", Quote()))).GetProperty("items");
+
+        var products = (await Json(await client.GetAsync("/api/products"))).EnumerateArray().ToArray();
+        var saved = Assert.Single(products);
+        Assert.Equal("Troca de torneira", saved.GetProperty("name").GetString());
+        Assert.Equal(80m, saved.GetProperty("unitPrice").GetDecimal());
+        foreach (var items in new[] { first, second })
+        {
+            Assert.Equal(saved.GetProperty("id").GetGuid(), items[0].GetProperty("productServiceId").GetGuid());
+            Assert.Equal(saved.GetProperty("id").GetGuid(), items[1].GetProperty("productServiceId").GetGuid());
+            Assert.Equal(JsonValueKind.Null, items[2].GetProperty("productServiceId").ValueKind);
+        }
+    }
+
     private sealed class CapturingRenderer : IQuoteDocumentRenderer
     {
         public Customer? Customer { get; private set; }

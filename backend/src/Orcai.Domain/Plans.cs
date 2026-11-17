@@ -16,6 +16,17 @@ public sealed class AiUsageRecord : TenantEntity
     public Guid? CustomerId { get; set; }
 }
 
+/// <summary>
+/// Quotes a business created in one month (Brasília), for the plan's monthly limit. It only grows: deleting a draft
+/// does not give the quota back.
+/// </summary>
+public sealed class QuoteMonthlyUsage : TenantEntity
+{
+    /// <summary>First day of the month.</summary>
+    public DateOnly Month { get; set; }
+    public int Created { get; set; }
+}
+
 /// <summary>The business's own WhatsApp Cloud API number. Sending stops inside Meta's monthly free tier, so nothing is billed.</summary>
 public sealed class WhatsAppConnection : TenantEntity
 {

@@ -23,6 +23,7 @@ public interface IApplicationDbContext
     DbSet<ConversationMessage> ConversationMessages { get; }
     DbSet<AppNotification> AppNotifications { get; }
     DbSet<AiUsageRecord> AiUsageRecords { get; }
+    DbSet<QuoteMonthlyUsage> QuoteMonthlyUsages { get; }
     DbSet<WhatsAppConnection> WhatsAppConnections { get; }
     DbSet<ConversationState> ConversationStates { get; }
     DbSet<Plan> Plans { get; }
@@ -36,4 +37,6 @@ public interface IApplicationDbContext
     DbSet<ProcessedBillingWebhook> ProcessedBillingWebhooks { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     void ClearTracking();
+    /// <summary>Transactions and row locks, for writes that must not run in parallel.</summary>
+    Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade Database { get; }
 }

@@ -62,6 +62,9 @@ export default function Plan() {
       )}
       <Paper variant="outlined" sx={{ p: 3 }}>
         <Stack spacing={2.5}>
+          {d.monthlyQuotes > 0 && (
+            <Usage label="Orçamentos criados" used={d.quotesUsed} limit={d.monthlyQuotes} />
+          )}
           <Usage
             label="Mensagens de orçamento com IA"
             used={d.aiMessagesUsed}

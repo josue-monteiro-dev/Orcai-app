@@ -4,8 +4,8 @@ Claro. Montei já no formato de **contexto inicial para o Codex**, com MVP bem d
 
 ## Product
 
-**Name:** Orçaí  
-**Company:** JKLG Labs  
+**Name:** Orçaí
+**Company:** JKLG Labs
 **Tagline:** Crie. Envie. Aprove. Receba.
 
 Orçaí is a SaaS platform for freelancers, service providers and small businesses to create professional quotes, send them to customers, receive online approval and manage payment/collection.
@@ -224,7 +224,7 @@ Real Pix/payment-provider integration should be implemented in a later phase.
 
 Hero:
 
-**Ainda faz orçamento no Word ou Excel?  
+**Ainda faz orçamento no Word ou Excel?
 Faz no Orçaí.**
 
 Subtitle:
@@ -428,38 +428,38 @@ Suggested endpoints:
 
 ### Auth
 
-POST /api/auth/register  
+POST /api/auth/register
 POST /api/auth/login
 
 ### Business
 
-GET /api/business  
+GET /api/business
 PUT /api/business
 
 ### Customers
 
-GET /api/customers  
-GET /api/customers/{id}  
-POST /api/customers  
-PUT /api/customers/{id}  
+GET /api/customers
+GET /api/customers/{id}
+POST /api/customers
+PUT /api/customers/{id}
 DELETE /api/customers/{id}
 
 ### Products
 
-GET /api/products  
-POST /api/products  
-PUT /api/products/{id}  
+GET /api/products
+POST /api/products
+PUT /api/products/{id}
 DELETE /api/products/{id}
 
 ### Quotes
 
-GET /api/quotes  
-GET /api/quotes/{id}  
-POST /api/quotes  
-PUT /api/quotes/{id}  
+GET /api/quotes
+GET /api/quotes/{id}
+POST /api/quotes
+PUT /api/quotes/{id}
 DELETE /api/quotes/{id}
 
-POST /api/quotes/{id}/send  
+POST /api/quotes/{id}/send
 POST /api/quotes/{id}/duplicate
 
 GET /api/quotes/{id}/pdf
@@ -468,13 +468,13 @@ GET /api/quotes/{id}/pdf
 
 GET /api/public/quotes/{token}
 
-POST /api/public/quotes/{token}/approve  
+POST /api/public/quotes/{token}/approve
 POST /api/public/quotes/{token}/reject
 
 ### Charges
 
-GET /api/charges  
-POST /api/charges  
+GET /api/charges
+POST /api/charges
 GET /api/charges/{id}
 
 POST /api/charges/{id}/mark-paid
@@ -503,7 +503,7 @@ Use UUIDs/Guid as primary identifiers.
 
 Quote numbers should be sequential per business and human-readable, for example:
 
-ORC-000001  
+ORC-000001
 ORC-000002
 
 ---
@@ -547,56 +547,56 @@ Implement vertically instead of building every layer upfront.
 
 ### Phase 1 — Foundation
 
-Repository structure  
-Backend solution  
-React application  
-PostgreSQL  
-Docker  
-Authentication  
+Repository structure
+Backend solution
+React application
+PostgreSQL
+Docker
+Authentication
 Business/tenant model
 
 ### Phase 2 — Customers & Services
 
-Customer CRUD  
+Customer CRUD
 Product/service CRUD
 
 ### Phase 3 — Quotes
 
-Quote creation  
-Quote items  
-Calculations  
-Quote listing  
-Quote details  
+Quote creation
+Quote items
+Calculations
+Quote listing
+Quote details
 Editing
 
 ### Phase 4 — Customer Experience
 
-Public quote URL  
-Quote preview  
-Approve/reject  
-WhatsApp sharing  
+Public quote URL
+Quote preview
+Approve/reject
+WhatsApp sharing
 PDF
 
 ### Phase 5 — Collections
 
-Create charge from approved quote  
-Payment status  
-Mark as paid  
+Create charge from approved quote
+Payment status
+Mark as paid
 Charge listing
 
 ### Phase 6 — Dashboard
 
-KPIs  
-Recent quotes  
+KPIs
+Recent quotes
 Pending charges
 
 ### Phase 7 — Polish
 
-Responsive UI  
-Loading/error states  
-Validation  
-Security review  
-Tests  
+Responsive UI
+Loading/error states
+Validation
+Security review
+Tests
 Docker/deployment configuration
 
 ---

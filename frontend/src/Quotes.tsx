@@ -3,11 +3,13 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import {
   Alert,
   Button,
+  Checkbox,
   Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   MenuItem,
   Paper,
   Stack,
@@ -28,6 +30,8 @@ export type QuoteLine = {
   unitPrice: number;
   discount: number;
   total?: number;
+  /** Editor only: keeps an item typed by hand in the catalog. */
+  saveToCatalog?: boolean;
 };
 export type Quote = {
   id: string;
@@ -56,6 +60,13 @@ export type Quote = {
   discount: number;
   total: number;
   notes: string;
+  title: string | null;
+  deliveryDays: number | null;
+  shipping: number;
+  terms: string | null;
+  /** Never sent to the public page. */
+  internalNotes?: string | null;
+  hideItemPrices: boolean;
   publicToken: string;
   respondedAt?: string;
   items: QuoteLine[];
@@ -65,8 +76,17 @@ type QuoteInput = {
   expirationDate: string;
   discount: number;
   notes: string;
+  title: string;
+  deliveryDays: number | null;
+  shipping: number;
+  terms: string;
+  internalNotes: string;
+  hideItemPrices: boolean;
   items: QuoteLine[];
 };
+function deliveryLabel(days: number) {
+  return days === 0 ? "Imediato" : days === 1 ? "1 dia útil" : days + " dias úteis";
+}
 function futureDate(days = 7) {
   const d = new Date();
   d.setDate(d.getDate() + days);
@@ -114,7 +134,7 @@ export function QuoteList() {
       </div>
       <div className="filters">
         <TextField
-          label="Buscar número ou cliente"
+          label="Buscar número, título ou cliente"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -177,6 +197,7 @@ export function QuoteList() {
               </Link>
             </h3>
             <p>
+              {q.title ? q.title + " · " : ""}
               {dateLabel(q.issueDate)} · {money(q.total)}
             </p>
           </div>
@@ -222,6 +243,12 @@ function Editor({ quote }: { quote?: Quote }) {
           expirationDate: quote.expirationDate,
           discount: quote.discount,
           notes: quote.notes ?? "",
+          title: quote.title ?? "",
+          deliveryDays: quote.deliveryDays,
+          shipping: quote.shipping,
+          terms: quote.terms ?? "",
+          internalNotes: quote.internalNotes ?? "",
+          hideItemPrices: quote.hideItemPrices,
           items: quote.items,
         }
       : {
@@ -229,6 +256,12 @@ function Editor({ quote }: { quote?: Quote }) {
           expirationDate: futureDate(),
           discount: 0,
           notes: "",
+          title: "",
+          deliveryDays: null,
+          shipping: 0,
+          terms: "",
+          internalNotes: "",
+          hideItemPrices: false,
           items: [
             {
               productServiceId: null,
@@ -283,6 +316,7 @@ function Editor({ quote }: { quote?: Quote }) {
     },
   });
   const preview = quotePreview(values.items, values.discount);
+  const shipping = Number.isFinite(values.shipping) ? values.shipping : 0;
   if (quote && quote.status !== "Draft")
     return (
       <Alert severity="info">
@@ -336,6 +370,24 @@ function Editor({ quote }: { quote?: Quote }) {
                 type="date"
                 slotProps={{ inputLabel: { shrink: true } }}
                 {...form.register("expirationDate", { required: true })}
+              />
+            </div>
+            <div className="filters" style={{ marginTop: 24 }}>
+              <TextField
+                label="Título do orçamento (opcional)"
+                placeholder="Ex.: Reforma do banheiro"
+                slotProps={{ inputLabel: { shrink: true } }}
+                {...form.register("title", { maxLength: 160 })}
+              />
+              <TextField
+                label="Prazo de entrega (dias úteis)"
+                type="number"
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: 0, max: 3650, step: 1 } }}
+                {...form.register("deliveryDays", {
+                  setValueAs: (v) => (v === "" || v == null ? null : Number(v)),
+                  min: 0,
+                  max: 3650,
+                })}
               />
             </div>
           </Paper>
@@ -422,6 +474,19 @@ function Editor({ quote }: { quote?: Quote }) {
                   Remover item
                 </Button>
               </div>
+              {!values.items[index].productServiceId && (
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={!!values.items[index].saveToCatalog}
+                      onChange={(e) =>
+                        form.setValue(`items.${index}.saveToCatalog`, e.target.checked)
+                      }
+                    />
+                  }
+                  label="Salvar também no catálogo, para os próximos orçamentos"
+                />
+              )}
             </Paper>
           ))}
           <Button
@@ -447,10 +512,43 @@ function Editor({ quote }: { quote?: Quote }) {
                 {...form.register("discount", { valueAsNumber: true, min: 0 })}
               />
               <TextField
+                label="Frete (R$)"
+                type="number"
+                slotProps={{ htmlInput: { min: 0, step: 0.01 } }}
+                {...form.register("shipping", {
+                  setValueAs: (v) => (v === "" || v == null ? 0 : Number(v)),
+                  min: 0,
+                })}
+              />
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={values.hideItemPrices}
+                    onChange={(e) => form.setValue("hideItemPrices", e.target.checked)}
+                  />
+                }
+                label="Ocultar o valor de cada item: o cliente vê só descrição, quantidade e total"
+              />
+              <TextField
                 label="Observações para o cliente"
                 multiline
                 minRows={3}
                 {...form.register("notes", { maxLength: 2000 })}
+              />
+              <TextField
+                label="Condições gerais"
+                placeholder="Ex.: pagamento, garantia, o que não está incluso"
+                slotProps={{ inputLabel: { shrink: true } }}
+                multiline
+                minRows={3}
+                {...form.register("terms", { maxLength: 2000 })}
+              />
+              <TextField
+                label="Observações internas"
+                helperText="Só você vê. Não aparecem no link nem no PDF."
+                multiline
+                minRows={2}
+                {...form.register("internalNotes", { maxLength: 2000 })}
               />
               <div className="totals">
                 <span>Subtotal: {money(preview.subtotal)}</span>
@@ -458,9 +556,10 @@ function Editor({ quote }: { quote?: Quote }) {
                   Descontos:{" "}
                   {money(preview.discounts)}
                 </span>
+                {shipping > 0 && <span>Frete: {money(shipping)}</span>}
                 <strong>
                   Total:{" "}
-                  {money(preview.total)}
+                  {money(preview.total + shipping)}
                 </strong>
               </div>
             </Stack>
@@ -545,6 +644,7 @@ export function QuoteDocument({ quote: q }: { quote: Quote }) {
         <div>
           <span className="eyebrow">ORÇAMENTO</span>
           <h2>{q.number}</h2>
+          {q.title && <p>{q.title}</p>}
           <Chip label={statusLabel[q.status]} />
         </div>
       </div>
@@ -561,6 +661,12 @@ export function QuoteDocument({ quote: q }: { quote: Quote }) {
           <small>VÁLIDO ATÉ</small>
           <p>{dateLabel(q.expirationDate)}</p>
         </div>
+        {q.deliveryDays != null && (
+          <div>
+            <small>PRAZO DE ENTREGA</small>
+            <p>{deliveryLabel(q.deliveryDays)}</p>
+          </div>
+        )}
       </div>
       <div className="table-scroll">
         <table>
@@ -568,9 +674,13 @@ export function QuoteDocument({ quote: q }: { quote: Quote }) {
             <tr>
               <th>Descrição</th>
               <th>Qtd.</th>
-              <th>Unitário</th>
-              <th>Desconto</th>
-              <th>Total</th>
+              {!q.hideItemPrices && (
+                <>
+                  <th>Unitário</th>
+                  <th>Desconto</th>
+                  <th>Total</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -578,29 +688,44 @@ export function QuoteDocument({ quote: q }: { quote: Quote }) {
               <tr key={n}>
                 <td data-label="Descrição">{i.description}</td>
                 <td data-label="Quantidade">{i.quantity}</td>
-                <td data-label="Preço unitário">{money(i.unitPrice)}</td>
-                <td data-label="Desconto">{money(i.discount)}</td>
-                <td data-label="Total">
-                  {money(i.total ?? i.quantity * i.unitPrice - i.discount)}
-                </td>
+                {!q.hideItemPrices && (
+                  <>
+                    <td data-label="Preço unitário">{money(i.unitPrice)}</td>
+                    <td data-label="Desconto">{money(i.discount)}</td>
+                    <td data-label="Total">
+                      {money(i.total ?? i.quantity * i.unitPrice - i.discount)}
+                    </td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       <div className="totals">
-        <span>Subtotal: {money(q.subtotal)}</span>
-        <span>
-          Descontos dos itens:{" "}
-          {money(q.items.reduce((s, i) => s + i.discount, 0))}
-        </span>
-        <span>Desconto adicional: {money(q.discount)}</span>
+        {!q.hideItemPrices && (
+          <>
+            <span>Subtotal: {money(q.subtotal)}</span>
+            <span>
+              Descontos dos itens:{" "}
+              {money(q.items.reduce((s, i) => s + i.discount, 0))}
+            </span>
+            <span>Desconto adicional: {money(q.discount)}</span>
+          </>
+        )}
+        {q.shipping > 0 && <span>Frete: {money(q.shipping)}</span>}
         <strong>Total: {money(q.total)}</strong>
       </div>
       {q.notes && (
         <div className="document-notes">
           <h3>Observações</h3>
           <p>{q.notes}</p>
+        </div>
+      )}
+      {q.terms && (
+        <div className="document-notes">
+          <h3>Condições gerais</h3>
+          <p>{q.terms}</p>
         </div>
       )}
       {q.respondedAt && (

@@ -10,6 +10,15 @@ internal static class PlanUsage
     public static DateTime MonthStartUtc(DateOnly date) => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(
         DateTime.SpecifyKind(new DateOnly(date.Year, date.Month, 1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified), "America/Sao_Paulo", "UTC");
 
+    public static DateOnly Month(DateOnly date) => new(date.Year, date.Month, 1);
+
+    /// <summary>Quotes created this month, deleted drafts included (see <see cref="QuoteMonthlyUsage"/>).</summary>
+    public static async Task<int> Quotes(IApplicationDbContext db, CancellationToken ct)
+    {
+        var month = Month(BusinessDate.Today);
+        return await db.QuoteMonthlyUsages.Where(x => x.Month == month).Select(x => (int?)x.Created).SingleOrDefaultAsync(ct) ?? 0;
+    }
+
     public static Task<int> AiMessages(IApplicationDbContext db, CancellationToken ct)
     {
         var start = MonthStartUtc(BusinessDate.Today);
@@ -63,6 +72,8 @@ public sealed class PlanService(IApplicationDbContext db, IConfigProvider config
                 PlanName = plan.Name,
                 plan.IncludesAgent,
                 plan.MonthlyPrice,
+                plan.MonthlyQuotes,
+                QuotesUsed = await PlanUsage.Quotes(db, ct),
                 plan.MonthlyAiMessages,
                 plan.MonthlyAgentConversations,
                 plan.MonthlyWhatsAppMessages,

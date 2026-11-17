@@ -12,7 +12,23 @@ public sealed class Plan
     /// <summary>Discount on twelve months paid at once. Zero leaves the annual option off for the plan.</summary>
     public int AnnualDiscountPercent { get; set; }
     /// <summary>Twelve months with the discount, rounded to cents. Null when the plan has no annual option.</summary>
-    public decimal? AnnualPrice => AnnualDiscountPercent > 0 ? decimal.Round(MonthlyPrice * 12 * (100 - AnnualDiscountPercent) / 100m, 2) : null;
+    public decimal? AnnualPrice => PeriodPrice(BillingRules.AnnualMonths, AnnualDiscountPercent);
+    /// <summary>Discount on six months paid at once. Zero leaves the semiannual option off for the plan.</summary>
+    public int SemiannualDiscountPercent { get; set; }
+    /// <summary>Six months with the discount, rounded to cents. Null when the plan has no semiannual option.</summary>
+    public decimal? SemiannualPrice => PeriodPrice(BillingRules.SemiannualMonths, SemiannualDiscountPercent);
+    /// <summary>What one charge of <paramref name="months"/> costs: 1, 6 or 12. Null when the plan does not offer that period.</summary>
+    public decimal? PriceFor(int months) => months switch
+    {
+        1 => MonthlyPrice,
+        BillingRules.SemiannualMonths => SemiannualPrice,
+        BillingRules.AnnualMonths => AnnualPrice,
+        _ => null
+    };
+    private decimal? PeriodPrice(int months, int discountPercent) =>
+        discountPercent > 0 ? decimal.Round(MonthlyPrice * months * (100 - discountPercent) / 100m, 2) : null;
+    /// <summary>Quotes the business may create per month (Brasília). Zero means no limit.</summary>
+    public int MonthlyQuotes { get; set; }
     public int MonthlyAiMessages { get; set; }
     public int MonthlyAgentConversations { get; set; }
     /// <summary>Messages through the Meta API per number. Keep below Meta's monthly free tier so nothing is billed.</summary>

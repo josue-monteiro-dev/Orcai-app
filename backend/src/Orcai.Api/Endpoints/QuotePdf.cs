@@ -30,16 +30,20 @@ public static class QuotePdf
         var brand = section.AddParagraph(WrapLongWords(business.Name)); brand.Format.Font.Size = 24; brand.Format.Font.Bold = true; brand.Format.Font.Color = Color.FromRgb(0, 115, 65);
         foreach (var text in new[] { business.Document, business.Email, business.Phone, business.Address }) if (!string.IsNullOrWhiteSpace(text)) section.AddParagraph(WrapLongWords(text));
         var title = section.AddParagraph("ORÇAMENTO " + quote.Number); title.Format.SpaceBefore = Unit.FromCentimeter(.6); title.Format.Font.Size = 16; title.Format.Font.Bold = true;
-        section.AddParagraph("Status: " + Labels[QuoteRules.Status(quote, BusinessDate.Today)] + "   |   Emissão: " + quote.IssueDate.ToString("dd/MM/yyyy") + "   |   Validade: " + quote.ExpirationDate.ToString("dd/MM/yyyy"));
+        if (!string.IsNullOrWhiteSpace(quote.Title)) { var subject = section.AddParagraph(WrapLongWords(quote.Title)); subject.Format.Font.Size = 12; subject.Format.Font.Bold = true; }
+        section.AddParagraph("Status: " + Labels[QuoteRules.Status(quote, BusinessDate.Today)] + "   |   Emissão: " + quote.IssueDate.ToString("dd/MM/yyyy") + "   |   Validade: " + quote.ExpirationDate.ToString("dd/MM/yyyy")
+            + (quote.DeliveryDays is int days ? "   |   Prazo de entrega: " + (days == 0 ? "imediato" : days == 1 ? "1 dia útil" : days + " dias úteis") : ""));
         var client = section.AddParagraph("PREPARADO PARA"); client.Format.SpaceBefore = Unit.FromCentimeter(.4); client.Format.Font.Size = 8; client.Format.Font.Bold = true;
         section.AddParagraph(WrapLongWords(customer.Name));
         foreach (var text in new[] { customer.Document, customer.Email, customer.Phone, customer.Address }) if (!string.IsNullOrWhiteSpace(text)) section.AddParagraph(WrapLongWords(text));
         section.AddParagraph().Format.SpaceAfter = Unit.FromPoint(8);
         var table = section.AddTable(); table.Borders.Bottom.Width = .5; table.Borders.Bottom.Color = Color.FromRgb(220, 230, 224); table.Rows.LeftIndent = 0;
-        foreach (var width in new[] { 7.3, 1.5, 3.0, 2.6, 3.4 }) table.AddColumn(Unit.FromCentimeter(width));
+        // With prices hidden the customer sees what is being quoted and the total, not the value of each item.
+        var priced = !quote.HideItemPrices;
+        foreach (var width in priced ? new[] { 7.3, 1.5, 3.0, 2.6, 3.4 } : [15.3, 2.5]) table.AddColumn(Unit.FromCentimeter(width));
         table.TopPadding = table.BottomPadding = Unit.FromPoint(7);
         var header = table.AddRow(); header.HeadingFormat = true; header.Shading.Color = Color.FromRgb(8, 38, 24); header.Format.Font.Color = Colors.White; header.Format.Font.Bold = true;
-        var labels = new[] { "Descrição", "Qtd.", "Unitário", "Desconto", "Total" }; for (var i = 0; i < labels.Length; i++) header.Cells[i].AddParagraph(labels[i]);
+        var labels = priced ? new[] { "Descrição", "Qtd.", "Unitário", "Desconto", "Total" } : ["Descrição", "Qtd."]; for (var i = 0; i < labels.Length; i++) header.Cells[i].AddParagraph(labels[i]);
         foreach (var item in quote.Items.OrderBy(x => x.Position))
         {
             // Split lengthy descriptions across rows, allowing pagination without a row taller than a page.
@@ -47,15 +51,17 @@ public static class QuotePdf
             for (var part = 0; part < parts.Length; part++)
             {
                 var row = table.AddRow(); row.Cells[0].AddParagraph(WrapLongWords(parts[part]));
-                if (part == 0) { row.Cells[1].AddParagraph(item.Quantity.ToString("0.####", Pt)); row.Cells[2].AddParagraph(Money(item.UnitPrice)); row.Cells[3].AddParagraph(Money(item.Discount)); row.Cells[4].AddParagraph(Money(item.Total)); }
-                for (var i = 1; i < 5; i++) row.Cells[i].Format.Alignment = ParagraphAlignment.Right;
-                if (item.Total >= 1000000000m || item.UnitPrice >= 100000000m) row.Format.Font.Size = 7;
+                if (part == 0) { row.Cells[1].AddParagraph(item.Quantity.ToString("0.####", Pt)); if (priced) { row.Cells[2].AddParagraph(Money(item.UnitPrice)); row.Cells[3].AddParagraph(Money(item.Discount)); row.Cells[4].AddParagraph(Money(item.Total)); } }
+                for (var i = 1; i < labels.Length; i++) row.Cells[i].Format.Alignment = ParagraphAlignment.Right;
+                if (priced && (item.Total >= 1000000000m || item.UnitPrice >= 100000000m)) row.Format.Font.Size = 7;
             }
         }
         var subtotal = section.AddParagraph("Subtotal: " + Money(quote.Subtotal)); subtotal.Format.SpaceBefore = Unit.FromCentimeter(.5); subtotal.Format.Alignment = ParagraphAlignment.Right; subtotal.Format.KeepWithNext = true;
         var discounts = section.AddParagraph("Descontos dos itens: " + Money(quote.Items.Sum(x => x.Discount)) + "   |   Desconto adicional: " + Money(quote.Discount)); discounts.Format.Alignment = ParagraphAlignment.Right; discounts.Format.KeepWithNext = true;
+        if (quote.Shipping > 0) { var shipping = section.AddParagraph("Frete: " + Money(quote.Shipping)); shipping.Format.Alignment = ParagraphAlignment.Right; shipping.Format.KeepWithNext = true; }
         var total = section.AddParagraph("TOTAL  " + Money(quote.Total)); total.Format.Alignment = ParagraphAlignment.Right; total.Format.Font.Size = 20; total.Format.Font.Bold = true; total.Format.Font.Color = Color.FromRgb(0, 115, 65);
         if (!string.IsNullOrWhiteSpace(quote.Notes)) { var notes = section.AddParagraph("Observações"); notes.Format.SpaceBefore = Unit.FromCentimeter(.5); notes.Format.Font.Bold = true; notes.Format.KeepWithNext = true; section.AddParagraph(WrapLongWords(quote.Notes)); }
+        if (!string.IsNullOrWhiteSpace(quote.Terms)) { var terms = section.AddParagraph("Condições gerais"); terms.Format.SpaceBefore = Unit.FromCentimeter(.5); terms.Format.Font.Bold = true; terms.Format.KeepWithNext = true; section.AddParagraph(WrapLongWords(quote.Terms)); }
         if (quote.RespondedAt.HasValue) section.AddParagraph("Resposta registrada em " + TimeZoneInfo.ConvertTimeBySystemTimeZoneId(quote.RespondedAt.Value, "America/Sao_Paulo").ToString("dd/MM/yyyy HH:mm", Pt) + " (Brasília).");
         var renderer = new PdfDocumentRenderer { Document = doc }; renderer.RenderDocument(); using var stream = new MemoryStream(); renderer.PdfDocument.Save(stream, false); return stream.ToArray();
     }

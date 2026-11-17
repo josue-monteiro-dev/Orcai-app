@@ -24,6 +24,7 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
     public DbSet<AppNotification> AppNotifications => Set<AppNotification>();
     public DbSet<AiUsageRecord> AiUsageRecords => Set<AiUsageRecord>();
+    public DbSet<QuoteMonthlyUsage> QuoteMonthlyUsages => Set<QuoteMonthlyUsage>();
     public DbSet<WhatsAppConnection> WhatsAppConnections => Set<WhatsAppConnection>();
     public DbSet<ConversationState> ConversationStates => Set<ConversationState>();
     public DbSet<Plan> Plans => Set<Plan>();
@@ -128,6 +129,9 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
         ConfigureTenant<WhatsAppConnection>(b);
         ConfigureTenant<ConversationState>(b);
         b.Entity<AiUsageRecord>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
+        ConfigureTenant<QuoteMonthlyUsage>(b);
+        b.Entity<QuoteMonthlyUsage>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
+        b.Entity<QuoteMonthlyUsage>().HasIndex(x => new { x.BusinessId, x.Month }).IsUnique();
         b.Entity<WhatsAppConnection>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
         b.Entity<ConversationState>().HasQueryFilter(x => tenant.BusinessId != null && x.BusinessId == tenant.BusinessId);
 
@@ -200,11 +204,28 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
             new Plan
             {
                 Code = Plan.DefaultCode,
-                Name = "Essencial",
-                Description = "A IA escreve a mensagem do orçamento; você revisa, copia e envia.",
+                Name = "Básico",
+                Description = "Para quem envia poucos orçamentos por mês: até 15 orçamentos, com a IA escrevendo a mensagem de envio.",
                 MonthlyPrice = 24.90m,
-                MonthlyAiMessages = 50,
+                SemiannualDiscountPercent = 12,
+                AnnualDiscountPercent = 18,
+                MonthlyQuotes = 15,
+                MonthlyAiMessages = 20,
                 SortOrder = 1,
+                MessageModelId = ConfigurationSeed.DefaultModelId,
+                UpdatedAt = ConfigurationSeed.SeededAt
+            },
+            new Plan
+            {
+                Code = "professional",
+                Name = "Profissional",
+                Description = "Para quem envia mais de 15 orçamentos por mês: orçamentos ilimitados e mais mensagens escritas pela IA.",
+                Badge = "Mais escolhido",
+                MonthlyPrice = 44.90m,
+                SemiannualDiscountPercent = 12,
+                AnnualDiscountPercent = 18,
+                MonthlyAiMessages = 100,
+                SortOrder = 2,
                 MessageModelId = ConfigurationSeed.DefaultModelId,
                 UpdatedAt = ConfigurationSeed.SeededAt
             },
@@ -215,12 +236,13 @@ public sealed class OrcaiDbContext(DbContextOptions<OrcaiDbContext> options, ICu
                 Description = "A IA atende seus clientes no WhatsApp da empresa, responde automaticamente e envia orçamentos com os preços do seu catálogo.",
                 Badge = "Mais completo",
                 MonthlyPrice = 79.90m,
-                AnnualDiscountPercent = 10,
+                SemiannualDiscountPercent = 12,
+                AnnualDiscountPercent = 18,
                 MonthlyAiMessages = 200,
                 MonthlyAgentConversations = 150,
                 MonthlyWhatsAppMessages = 950,
                 IncludesAgent = true,
-                SortOrder = 2,
+                SortOrder = 3,
                 MessageModelId = ConfigurationSeed.DefaultModelId,
                 AgentModelId = ConfigurationSeed.DefaultModelId,
                 UpdatedAt = ConfigurationSeed.SeededAt

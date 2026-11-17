@@ -37,14 +37,14 @@ import { ForgotPassword, ResetPassword } from "./PasswordReset";
 import { ThemeToggle } from "./theme";
 import MobileNavigation from "./MobileNavigation";
 import NotificationBell from "./NotificationBell";
-import { AccessBanner } from "./Billing";
+import { AccessBanner, PeriodToggle } from "./Billing";
 import BusinessLogo from "./BusinessLogo";
 import OnboardingGuide from "./OnboardingGuide";
 import ProfileMenu from "./ProfileMenu";
 import PaymentAccount from "./PaymentAccount";
 import { segments, storedReferral } from "./signup";
 import { money } from "./format";
-import type { PublicPlan } from "./planApi";
+import { offeredPeriods, periodMonths, periodPrice, type BillingPeriod, type PublicPlan } from "./planApi";
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 // Only used to show which account was connected; the API validates the token.
@@ -89,24 +89,39 @@ function PublicPlans() {
     queryKey: ["public-plans"],
     queryFn: () => api<PublicPlan[]>("/public/plans"),
   });
+  const [chosen, setPeriod] = useState<BillingPeriod>("monthly");
   if (!plans.data?.length) return null;
+  const periods = offeredPeriods(plans.data);
+  const period = periods.some((x) => x.period === chosen) ? chosen : "monthly";
+  const months = periodMonths[period];
   return (
-    <section className="pricing" aria-label="Planos">
-      {plans.data.map((plan) => (
+    <>
+      {periods.length > 1 && (
+        <div className="pricing-periods">
+          <PeriodToggle periods={periods} value={period} onChange={setPeriod} />
+        </div>
+      )}
+      <section className="pricing" aria-label="Planos">
+      {plans.data.map((plan) => {
+        const total = periodPrice(plan, period);
+        return (
         <Paper key={plan.code} className="pricing-card" variant="outlined">
           {plan.badge && <Chip size="small" color="primary" label={plan.badge} />}
           <h3>{plan.name}</h3>
           <strong>
-            {money(plan.monthlyPrice)}
+            {money(total != null && months > 1 ? Math.round((total / months) * 100) / 100 : plan.monthlyPrice)}
             <small>/mês</small>
           </strong>
-          {plan.annualPrice && (
+          {total != null && months > 1 ? (
             <span className="pricing-annual">
-              ou {money(plan.annualPrice)} no plano anual ({plan.annualDiscountPercent}% off)
+              cobrado {money(total)} a cada {months === 12 ? "ano" : "6 meses"}
             </span>
+          ) : (
+            months > 1 && <span className="pricing-annual">só no plano mensal</span>
           )}
           <p>{plan.description}</p>
           <ul>
+            <li>{plan.monthlyQuotes > 0 ? `Até ${plan.monthlyQuotes} orçamentos por mês` : "Orçamentos ilimitados"}</li>
             <li>{plan.monthlyAiMessages} mensagens com IA por mês</li>
             {plan.includesAgent && (
               <li>{plan.monthlyAgentConversations} conversas do agente por mês</li>
@@ -114,8 +129,10 @@ function PublicPlans() {
             {plan.includesAgent && <li>Sem cobrança da Meta</li>}
           </ul>
         </Paper>
-      ))}
-    </section>
+        );
+      })}
+      </section>
+    </>
   );
 }
 function Landing() {

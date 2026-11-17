@@ -51,7 +51,7 @@ public sealed class ConfigurationTests
 
         await BecomeAdmin(h, "admin-precos");
         var agent = await h.Client.GetFromJsonAsync<JsonElement>("/api/admin/plans");
-        Assert.Equal(2, agent.GetArrayLength());
+        Assert.Equal(3, agent.GetArrayLength());
         var update = Plan("agent", 89.90m, 950) with { Name = "Agente" };
         (await h.Client.PutAsJsonAsync("/api/admin/plans/agent", update)).EnsureSuccessStatusCode();
 

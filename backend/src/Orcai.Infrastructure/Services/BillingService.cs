@@ -19,15 +19,18 @@ public sealed class BillingService(IApplicationDbContext db, ICurrentTenant tena
             var business = await db.Businesses.AsNoTracking().SingleAsync(ct);
             var now = DateTime.UtcNow;
             var plans = (await db.Plans.AsNoTracking().Where(x => x.IsActive || x.Code == business.PlanCode).OrderBy(x => x.SortOrder).ToListAsync(ct))
-                .Select(x => new { x.Code, x.Name, x.MonthlyPrice, x.IncludesAgent, x.AnnualPrice, x.AnnualDiscountPercent }).ToList();
+                .Select(x => new { x.Code, x.Name, x.MonthlyPrice, x.IncludesAgent, x.AnnualPrice, x.AnnualDiscountPercent, x.SemiannualPrice, x.SemiannualDiscountPercent, x.MonthlyQuotes }).ToList();
             var recurring = await ActiveRecurrence(ct);
             var pending = await db.BillingCheckouts.AsNoTracking().Where(x => x.Status == BillingCheckoutStatus.Pending && x.CreatedAt > now - CheckoutLifetime)
                 .OrderByDescending(x => x.CreatedAt).Select(x => new { x.PlanCode, x.Method, x.Months, x.CheckoutUrl }).FirstOrDefaultAsync(ct);
-            var until = BillingRules.AccessUntil(business.TrialEndsAt, business.PaidThrough, business.BonusUntil);
+            // Platform admins never pay (the access check already exempts them): no trial, expiry or plan offer.
+            var exempt = await OwnerIsAdmin(business.OwnerId, ct);
+            var until = exempt ? null : BillingRules.AccessUntil(business.TrialEndsAt, business.PaidThrough, business.BonusUntil);
             var withdrawable = await Withdrawable(now, ct);
             return Ok(new
             {
-                CheckoutAvailable = asaas.IsConfigured,
+                CheckoutAvailable = asaas.IsConfigured && !exempt,
+                Exempt = exempt,
                 business.PlanCode,
                 business.TrialEndsAt,
                 business.PaidThrough,
@@ -35,7 +38,7 @@ public sealed class BillingService(IApplicationDbContext db, ICurrentTenant tena
                 AccessUntil = until,
                 Unlimited = until == null,
                 Expired = until <= now,
-                OnTrial = business.TrialEndsAt > now && !(business.PaidThrough > now),
+                OnTrial = !exempt && business.TrialEndsAt > now && !(business.PaidThrough > now),
                 RecurringPlanCode = recurring?.PlanCode,
                 RecurringMonths = recurring?.Months,
                 CanRenewPix = recurring == null && !(business.PaidThrough > now.AddDays(BillingRules.PixRenewalWindowDays)),
@@ -55,12 +58,11 @@ public sealed class BillingService(IApplicationDbContext db, ICurrentTenant tena
             if (r.Method == "card") method = BillingMethod.Card;
             else if (r.Method == "pix") method = BillingMethod.Pix;
             else return Reject("Escolha cartão ou Pix.", key: nameof(r.Method));
-            if (r.Period is not (null or "monthly" or "annual")) return Reject("Escolha mensal ou anual.", key: nameof(r.Period));
-            var months = r.Period == "annual" ? BillingRules.AnnualMonths : 1;
+            if (BillingRules.MonthsFor(r.Period) is not int months) return Reject("Escolha mensal, semestral ou anual.", key: nameof(r.Period));
             var plan = await db.Plans.AsNoTracking().SingleOrDefaultAsync(x => x.Code == r.PlanCode && x.IsActive, ct);
             if (plan == null) return Reject("Plano inválido.", key: nameof(r.PlanCode));
-            var amount = months == 1 ? plan.MonthlyPrice : plan.AnnualPrice;
-            if (amount == null) return Reject("Este plano não tem opção anual.", key: nameof(r.Period));
+            var amount = plan.PriceFor(months);
+            if (amount == null) return Reject(months == BillingRules.AnnualMonths ? "Este plano não tem opção anual." : "Este plano não tem opção semestral.", key: nameof(r.Period));
             if (amount < BillingRules.MinimumAmount) return Reject("Este plano não pode ser pago online.", NotificationKind.Conflict);
 
             var now = DateTime.UtcNow;
@@ -72,6 +74,8 @@ public sealed class BillingService(IApplicationDbContext db, ICurrentTenant tena
             if (await ActiveRecurrence(ct) != null)
                 return Reject("Você já tem uma assinatura no cartão. Para trocar de plano ou forma de pagamento, cancele a atual primeiro.", NotificationKind.Conflict);
             var business = await db.Businesses.AsNoTracking().SingleAsync(ct);
+            if (await OwnerIsAdmin(business.OwnerId, ct))
+                return Reject("A conta de administrador não paga assinatura.", NotificationKind.Conflict);
             if (method == BillingMethod.Pix && business.PaidThrough > now.AddDays(BillingRules.PixRenewalWindowDays))
                 return Reject($"O próximo período pode ser pago a partir de {business.PaidThrough.Value.AddDays(-BillingRules.PixRenewalWindowDays).ToLocalBrazil():dd/MM}.", NotificationKind.Conflict);
 
@@ -301,6 +305,9 @@ public sealed class BillingService(IApplicationDbContext db, ICurrentTenant tena
         }
     }
 
+    private Task<bool> OwnerIsAdmin(Guid ownerId, CancellationToken ct) =>
+        db.Users.AsNoTracking().AnyAsync(x => x.Id == ownerId && x.IsAdmin, ct);
+
     /// <summary>A recurring card checkout whose Asaas subscription has not been cancelled.</summary>
     private Task<BillingCheckout?> ActiveRecurrence(CancellationToken ct) =>
         db.BillingCheckouts.Where(x => x.Method == BillingMethod.Card && x.Status == BillingCheckoutStatus.Paid && x.ProviderSubscriptionId != null)
@@ -340,7 +347,7 @@ public sealed class BillingService(IApplicationDbContext db, ICurrentTenant tena
                 throw new AsaasException($"A cobrança {payment.Id} não pertence à assinatura do checkout.");
             var details = await asaas.Subscription(payment.Subscription, ct);
             if (details.Customer != payment.Customer || details.Value != payment.Value || details.BillingType != "CREDIT_CARD"
-                || details.Cycle != (checkout.Months == BillingRules.AnnualMonths ? "YEARLY" : "MONTHLY"))
+                || details.Cycle != BillingRules.AsaasCycle(checkout.Months))
                 throw new AsaasException($"A assinatura {details.Id} diverge do checkout {checkout.Id}.");
             checkout.ProviderSubscriptionId = payment.Subscription;
             if (details.Deleted || details.Status != "ACTIVE") checkout.Status = BillingCheckoutStatus.Cancelled;

@@ -124,10 +124,16 @@ public sealed class PublicQuoteService(IApplicationDbContext db, ICurrentTenant 
             q.Discount,
             q.Total,
             q.Notes,
+            q.Title,
+            q.DeliveryDays,
+            q.Shipping,
+            q.Terms,
+            q.HideItemPrices,
             q.RespondedAt,
             CanPay = canPay,
             Paid = paid,
-            Items = q.Items.OrderBy(x => x.Position).Select(x => new { x.Description, x.Quantity, x.UnitPrice, x.Discount, x.Total })
+            // With prices hidden, the customer's browser never receives the value of each item.
+            Items = q.Items.OrderBy(x => x.Position).Select(x => new { x.Description, x.Quantity, UnitPrice = q.HideItemPrices ? 0 : x.UnitPrice, Discount = q.HideItemPrices ? 0 : x.Discount, Total = q.HideItemPrices ? 0 : x.Total })
         };
     }
 }

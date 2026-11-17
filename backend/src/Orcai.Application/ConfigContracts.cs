@@ -11,7 +11,7 @@ public interface IConfigProvider
     Task<AiModel?> Model(Plan plan, AiFeature feature, CancellationToken ct);
 }
 
-public record PlanRequest(string Code, string Name, string? Description, string? Badge, decimal MonthlyPrice, int MonthlyAiMessages, int MonthlyAgentConversations, int MonthlyWhatsAppMessages, bool IncludesAgent, bool IsActive, int SortOrder, Guid? MessageModelId, Guid? AgentModelId, int AnnualDiscountPercent = 0);
+public record PlanRequest(string Code, string Name, string? Description, string? Badge, decimal MonthlyPrice, int MonthlyAiMessages, int MonthlyAgentConversations, int MonthlyWhatsAppMessages, bool IncludesAgent, bool IsActive, int SortOrder, Guid? MessageModelId, Guid? AgentModelId, int AnnualDiscountPercent = 0, int SemiannualDiscountPercent = 0, int MonthlyQuotes = 0);
 public record AiModelRequest(string Model, string Label, decimal? InputPricePerMillionUsd, decimal? CachedInputPricePerMillionUsd, decimal? OutputPricePerMillionUsd, bool IsActive, int SortOrder);
 public record PlatformSettingsRequest(string QuoteMessagePrompt, string AgentPrompt, string HandoffMessage, string? WhatsAppGraphApiVersion, int AgentQuietSeconds, int AgentBurstWaitSeconds, int AgentHistorySize, int AgentCatalogSize, int AgentMaxAttempts, int AgentMaxQuotesPerDay, int AgentKnowledgeEntries, decimal UsdToBrl, decimal PaymentFeePercent = 0);
 public record BusinessSettingsRequest(int DefaultQuoteValidityDays, string? DefaultQuoteNotes, string QuoteMessageTemplate, string AgentName, string AgentTone, int LeadStaleHours, int ReactivationNoResponseDays, int ReactivationLostWindowDays, int ReactivationReturnDays, int QuoteExpiringDays, int AppointmentReminderHours);
@@ -27,6 +27,8 @@ public sealed class PlanValidator : AbstractValidator<PlanRequest>
         RuleFor(x => x.Badge).MaximumLength(40);
         RuleFor(x => x.MonthlyPrice).InclusiveBetween(0, 999999m).PrecisionScale(18, 2, true);
         RuleFor(x => x.AnnualDiscountPercent).InclusiveBetween(0, 50).WithMessage("Desconto anual: de 0 a 50%.");
+        RuleFor(x => x.SemiannualDiscountPercent).InclusiveBetween(0, 50).WithMessage("Desconto semestral: de 0 a 50%.");
+        RuleFor(x => x.MonthlyQuotes).InclusiveBetween(0, 1000000).WithMessage("Orçamentos por mês: de 0 (ilimitado) a 1.000.000.");
         RuleFor(x => x.MonthlyAiMessages).InclusiveBetween(0, 1000000);
         RuleFor(x => x.MonthlyAgentConversations).InclusiveBetween(0, 1000000);
         // Meta bills service messages above 1,000 per month per number. The product promises no Meta charge.

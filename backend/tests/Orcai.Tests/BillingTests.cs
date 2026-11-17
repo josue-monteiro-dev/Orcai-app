@@ -219,25 +219,26 @@ public sealed class BillingTests : IDisposable
     }
 
     [Fact]
-    public async Task AnnualAgentPlanCostsTwelveMonthsWithTenPercentOffAndCoversAYear()
+    public async Task AnnualAgentPlanCostsTwelveMonthsWithEighteenPercentOffAndCoversAYear()
     {
         await CatalogTests.Register(client, "pagante-anual");
         var plans = (await client.GetFromJsonAsync<JsonElement>("/api/billing")).GetProperty("plans").EnumerateArray().ToList();
-        Assert.Equal(862.92m, plans.Single(x => x.GetProperty("code").GetString() == "agent").GetProperty("annualPrice").GetDecimal());
-        Assert.Equal(JsonValueKind.Null, plans.Single(x => x.GetProperty("code").GetString() == "essential").GetProperty("annualPrice").ValueKind);
+        Assert.Equal(786.22m, plans.Single(x => x.GetProperty("code").GetString() == "agent").GetProperty("annualPrice").GetDecimal());
+        Assert.Equal(245.02m, plans.Single(x => x.GetProperty("code").GetString() == "essential").GetProperty("annualPrice").GetDecimal());
 
-        // Only plans with a discount have the annual option, and the period must be one of the two.
+        // Only plans with a discount have the annual option, and the period must be one of the three.
+        await WithDb(db => db.Plans.Where(x => x.Code == "essential").ExecuteUpdateAsync(s => s.SetProperty(x => x.AnnualDiscountPercent, 0)));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/billing/checkout", new StartCheckoutRequest("essential", "card", "annual"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/billing/checkout", new StartCheckoutRequest("agent", "card", "weekly"))).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/billing/checkout", new StartCheckoutRequest("agent", "card", "annual"))).StatusCode);
         var checkout = Assert.Single(asaas.Created);
-        Assert.Equal((12, 862.92m), (checkout.Months, checkout.Amount));
+        Assert.Equal((12, 786.22m), (checkout.Months, checkout.Amount));
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         // A monthly subscription does not pay for an annual checkout.
-        asaas.Subscriptions["sub_a"] = new AsaasSubscription("sub_a", "cus_a", "ACTIVE", "CREDIT_CARD", "MONTHLY", 862.92m, false);
-        asaas.Payments["pay_a"] = new AsaasPayment("pay_a", checkout.ProviderCheckoutId, "cus_a", "sub_a", null, "CREDIT_CARD", "CONFIRMED", 862.92m, today, today, false);
+        asaas.Subscriptions["sub_a"] = new AsaasSubscription("sub_a", "cus_a", "ACTIVE", "CREDIT_CARD", "MONTHLY", 786.22m, false);
+        asaas.Payments["pay_a"] = new AsaasPayment("pay_a", checkout.ProviderCheckoutId, "cus_a", "sub_a", null, "CREDIT_CARD", "CONFIRMED", 786.22m, today, today, false);
         Assert.NotEqual(HttpStatusCode.OK, (await Webhook(new { id = "evt_a0", @event = "PAYMENT_CONFIRMED", payment = new { id = "pay_a" } })).StatusCode);
 
         asaas.Subscriptions["sub_a"] = asaas.Subscriptions["sub_a"] with { Cycle = "YEARLY" };
@@ -249,13 +250,65 @@ public sealed class BillingTests : IDisposable
     }
 
     [Fact]
+    public async Task SemiannualCardChargesSixMonthsWithTwelvePercentOffEverySixMonths()
+    {
+        await CatalogTests.Register(client, "pagante-semestral");
+        var plans = (await client.GetFromJsonAsync<JsonElement>("/api/billing")).GetProperty("plans").EnumerateArray().ToList();
+        var professional = plans.Single(x => x.GetProperty("code").GetString() == "professional");
+        Assert.Equal((44.90m, 237.07m, 12), (professional.GetProperty("monthlyPrice").GetDecimal(), professional.GetProperty("semiannualPrice").GetDecimal(), professional.GetProperty("semiannualDiscountPercent").GetInt32()));
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/billing/checkout", new StartCheckoutRequest("professional", "card", "semiannual"))).StatusCode);
+        var checkout = Assert.Single(asaas.Created);
+        Assert.Equal((6, 237.07m), (checkout.Months, checkout.Amount));
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        // A yearly subscription does not pay for a semiannual checkout.
+        asaas.Subscriptions["sub_s"] = new AsaasSubscription("sub_s", "cus_s", "ACTIVE", "CREDIT_CARD", "YEARLY", 237.07m, false);
+        asaas.Payments["pay_s"] = new AsaasPayment("pay_s", checkout.ProviderCheckoutId, "cus_s", "sub_s", null, "CREDIT_CARD", "CONFIRMED", 237.07m, today, today, false);
+        Assert.NotEqual(HttpStatusCode.OK, (await Webhook(new { id = "evt_s0", @event = "PAYMENT_CONFIRMED", payment = new { id = "pay_s" } })).StatusCode);
+
+        asaas.Subscriptions["sub_s"] = asaas.Subscriptions["sub_s"] with { Cycle = "SEMIANNUALLY" };
+        Assert.Equal(HttpStatusCode.OK, (await Webhook(new { id = "evt_s1", @event = "PAYMENT_CONFIRMED", payment = new { id = "pay_s" } })).StatusCode);
+        var billing = await client.GetFromJsonAsync<JsonElement>("/api/billing");
+        Assert.Equal("professional", billing.GetProperty("planCode").GetString());
+        Assert.Equal(6, billing.GetProperty("recurringMonths").GetInt32());
+        Assert.InRange(billing.GetProperty("paidThrough").GetDateTime(), DateTime.UtcNow.AddDays(180), DateTime.UtcNow.AddDays(186));
+    }
+
+    [Fact]
+    public async Task BasicPlanStopsNewQuotesAtTheMonthlyLimit()
+    {
+        await CatalogTests.Register(client, "basico-limite");
+        await WithDb(db => db.Plans.Where(x => x.Code == "essential").ExecuteUpdateAsync(s => s.SetProperty(x => x.MonthlyQuotes, 2)));
+        var customer = (await (await CreateCustomer()).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        QuoteRequest Quote() => new(customer, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7), 0, null, [new QuoteItemRequest(null, "Serviço", 1, 100, 0)]);
+
+        var first = await (await client.PostAsJsonAsync("/api/quotes", Quote())).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/quotes", Quote())).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/quotes", Quote())).StatusCode);
+        var plan = await client.GetFromJsonAsync<JsonElement>("/api/plan");
+        Assert.Equal((2, 2), (plan.GetProperty("monthlyQuotes").GetInt32(), plan.GetProperty("quotesUsed").GetInt32()));
+
+        // Deleting a draft does not give the quota back.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/quotes/{first.GetProperty("id").GetGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/quotes", Quote())).StatusCode);
+        Assert.Equal(2, (await client.GetFromJsonAsync<JsonElement>("/api/plan")).GetProperty("quotesUsed").GetInt32());
+        // Parallel creations are serialized by the row lock in PostgreSQL; the shared in-memory SQLite connection
+        // used here cannot run parallel transactions, so that part is not covered by this test.
+
+        // Unlimited plans (0) never block.
+        await WithDb(db => db.Plans.Where(x => x.Code == "essential").ExecuteUpdateAsync(s => s.SetProperty(x => x.MonthlyQuotes, 0)));
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/quotes", Quote())).StatusCode);
+    }
+
+    [Fact]
     public async Task AnnualPixPaysTwelveMonthsAtOnce()
     {
         await CatalogTests.Register(client, "pagante-anual-pix");
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/billing/checkout", new StartCheckoutRequest("agent", "pix", "annual"))).StatusCode);
         var checkout = Assert.Single(asaas.Created);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        asaas.Payments["pay_ap"] = new AsaasPayment("pay_ap", checkout.ProviderCheckoutId, "cus_ap", null, null, "PIX", "RECEIVED", 862.92m, today, today, false);
+        asaas.Payments["pay_ap"] = new AsaasPayment("pay_ap", checkout.ProviderCheckoutId, "cus_ap", null, null, "PIX", "RECEIVED", 786.22m, today, today, false);
         Assert.Equal(HttpStatusCode.OK, (await Webhook(new { id = "evt_ap", @event = "PAYMENT_RECEIVED", payment = new { id = "pay_ap" } })).StatusCode);
         var billing = await client.GetFromJsonAsync<JsonElement>("/api/billing");
         Assert.InRange(billing.GetProperty("paidThrough").GetDateTime(), DateTime.UtcNow.AddDays(362), DateTime.UtcNow.AddDays(368));
@@ -273,13 +326,13 @@ public sealed class BillingTests : IDisposable
         await client.PostAsJsonAsync("/api/billing/checkout", new StartCheckoutRequest("agent", "card", "annual"));
         var checkout = Assert.Single(asaas.Created);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        asaas.Subscriptions["sub_w"] = new AsaasSubscription("sub_w", "cus_w", "ACTIVE", "CREDIT_CARD", "YEARLY", 862.92m, false);
-        asaas.Payments["pay_w"] = new AsaasPayment("pay_w", checkout.ProviderCheckoutId, "cus_w", "sub_w", null, "CREDIT_CARD", "CONFIRMED", 862.92m, today, today, false);
+        asaas.Subscriptions["sub_w"] = new AsaasSubscription("sub_w", "cus_w", "ACTIVE", "CREDIT_CARD", "YEARLY", 786.22m, false);
+        asaas.Payments["pay_w"] = new AsaasPayment("pay_w", checkout.ProviderCheckoutId, "cus_w", "sub_w", null, "CREDIT_CARD", "CONFIRMED", 786.22m, today, today, false);
         await Webhook(new { id = "evt_w", @event = "PAYMENT_CONFIRMED", payment = new { id = "pay_w" } });
 
         var billing = await client.GetFromJsonAsync<JsonElement>("/api/billing");
         var withdrawal = billing.GetProperty("withdrawal");
-        Assert.Equal(862.92m, withdrawal.GetProperty("amount").GetDecimal());
+        Assert.Equal(786.22m, withdrawal.GetProperty("amount").GetDecimal());
         Assert.InRange(withdrawal.GetProperty("until").GetDateTime(), DateTime.UtcNow.AddDays(7), DateTime.UtcNow.AddDays(8.1));
         Assert.Equal(HttpStatusCode.Created, (await CreateCustomer()).StatusCode);
 
@@ -331,5 +384,23 @@ public sealed class BillingTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/admin/businesses/{businessId}/access", new BusinessAccessRequest("unlimited"))).StatusCode);
         await WithDb(async db => Assert.Null((await db.Businesses.IgnoreQueryFilters().SingleAsync(x => x.Id == businessId)).TrialEndsAt));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/admin/businesses/{businessId}/access", new BusinessAccessRequest("x"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task PlatformAdminIsNeverChargedEvenAfterTheTrialEnds()
+    {
+        await CatalogTests.Register(client, "admin-isento");
+        await ExpireTrial("admin-isento");
+        await WithDb(db => db.Users.Where(x => x.Email == "admin-isento@example.com").ExecuteUpdateAsync(s => s.SetProperty(x => x.IsAdmin, true)));
+        await CatalogTests.Login(client, "admin-isento");
+
+        var billing = await client.GetFromJsonAsync<JsonElement>("/api/billing");
+        Assert.True(billing.GetProperty("exempt").GetBoolean());
+        Assert.True(billing.GetProperty("unlimited").GetBoolean());
+        Assert.False(billing.GetProperty("expired").GetBoolean());
+        Assert.False(billing.GetProperty("onTrial").GetBoolean());
+        Assert.False(billing.GetProperty("checkoutAvailable").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/billing/checkout", new StartCheckoutRequest("essential", "pix"))).StatusCode);
+        Assert.Empty(asaas.Created);
     }
 }

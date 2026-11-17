@@ -42,7 +42,7 @@ public sealed class AsaasClient(HttpClient http, IConfiguration configuration) :
     {
         var back = Portal!.ToString().TrimEnd('/') + "/app/plan#payment=";
         var card = checkout.Method == BillingMethod.Card;
-        var annual = checkout.Months == BillingRules.AnnualMonths;
+        var period = checkout.Months switch { BillingRules.AnnualMonths => "anual", BillingRules.SemiannualMonths => "semestral", _ => "mensal" };
         var reference = checkout.Id.ToString();
         var payload = new
         {
@@ -53,18 +53,14 @@ public sealed class AsaasClient(HttpClient http, IConfiguration configuration) :
             callback = new { successUrl = back + "return", cancelUrl = back + "cancel", expiredUrl = back + "expired" },
             items = new[]
             {
-                new { name = $"Orçaí - {planName}{(annual ? " (anual)" : "")}",
-                    description = (card, annual) switch
-                    {
-                        (true, true) => $"Assinatura anual do plano {planName}",
-                        (true, false) => $"Assinatura mensal do plano {planName}",
-                        (false, true) => $"12 meses do plano {planName}",
-                        _ => $"1 mês do plano {planName}"
-                    },
+                new { name = $"Orçaí - {planName}{(checkout.Months == 1 ? "" : $" ({period})")}",
+                    description = card
+                        ? $"Assinatura {period} do plano {planName}"
+                        : checkout.Months == 1 ? $"1 mês do plano {planName}" : $"{checkout.Months} meses do plano {planName}",
                     quantity = 1, value = ChargeAmount(checkout.Amount), externalReference = reference }
             },
             subscription = card
-                ? new { cycle = annual ? "YEARLY" : "MONTHLY", nextDueDate = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-3)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) }
+                ? new { cycle = BillingRules.AsaasCycle(checkout.Months), nextDueDate = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-3)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) }
                 : null
         };
         using var result = await Send(HttpMethod.Post, "checkouts", payload, ct);

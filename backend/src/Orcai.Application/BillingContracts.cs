@@ -3,8 +3,8 @@ using Orcai.Domain;
 namespace Orcai.Application;
 
 /// <summary>
-/// Method is "card" (recurrence) or "pix" (one period). Period is "monthly" (default) or "annual" (twelve months with the
-/// plan's discount, only on plans that offer it).
+/// Method is "card" (recurrence) or "pix" (one period). Period is "monthly" (default), "semiannual" (six months) or "annual"
+/// (twelve months), the longer ones with the plan's discount and only on plans that offer them.
 /// </summary>
 public record StartCheckoutRequest(string PlanCode, string Method, string? Period = null);
 /// <summary>Action is "trial" (7 more days from now) or "unlimited" (no time limit, e.g. courtesy accounts).</summary>
