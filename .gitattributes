@@ -1,1 +1,4 @@
 *.sh text eol=lf
+# The AI prompts here are seeded into the database: their line endings are part of the EF model snapshot (generated
+# on Windows), so a Linux checkout must keep CRLF or the deploy sees pending model changes.
+backend/src/Orcai.Domain/Configuration.cs text eol=crlf
