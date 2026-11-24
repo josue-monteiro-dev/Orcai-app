@@ -15,6 +15,8 @@ public static class LifecycleEmails
     public const string TrialEnded = "trial-ended";
     public static string Overdue(string paymentId) => "overdue:" + paymentId;
     public const string ReferralReward = "referral-reward";
+    /// <summary>Sent to the platform admin, not to the business: a new account signed up.</summary>
+    public const string AdminSignup = "admin-signup";
 }
 
 /// <summary>Refer a business: when it pays and keeps the plan past the withdrawal period, the referrer gets a free month.</summary>

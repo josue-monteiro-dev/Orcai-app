@@ -2,6 +2,7 @@ param registryName string
 param apiPrincipalId string
 param frontendPrincipalId string
 param redisName string
+param communicationServiceName string
 
 resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = {
   name: registryName
@@ -25,6 +26,23 @@ resource apiRedisAccess 'Microsoft.Cache/redisEnterprise/databases/accessPolicyA
     user: {
       objectId: apiPrincipalId
     }
+  }
+}
+
+resource communication 'Microsoft.Communication/communicationServices@2023-04-01' existing = {
+  name: communicationServiceName
+}
+
+// Sending e-mail with Microsoft Entra ID needs this role on the Communication Services resource; there is no narrower built-in one.
+var communicationOwnerRoleDefinitionId = '09976791-48a7-449e-bb21-39d1a415f350'
+
+resource apiEmailSend 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(communication.id, apiPrincipalId, communicationOwnerRoleDefinitionId)
+  scope: communication
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', communicationOwnerRoleDefinitionId)
+    principalId: apiPrincipalId
+    principalType: 'ServicePrincipal'
   }
 }
 

@@ -144,6 +144,27 @@ public sealed class GrowthTests : IDisposable
     }
 
     [Fact]
+    public async Task AdminHearsAboutEachNewSignupOnce()
+    {
+        await Register("novo@example.com", "Clima Novo", "refrigeracao");
+        var now = DateTime.UtcNow;
+
+        await Lifecycle.AdminSignupNotices(now, default);
+        await Lifecycle.AdminSignupNotices(now.AddMinutes(15), default);
+        var notice = Assert.Single(mail.Sent);
+        Assert.Equal(PlatformAdmin.DefaultEmail, notice.To);
+        Assert.Equal("Novo cliente no Orçaí: Clima Novo", notice.Subject);
+        Assert.Contains("novo@example.com", notice.Body);
+        Assert.Contains("refrigeracao", notice.Body);
+
+        // Accounts older than the window are left alone, so a first run does not mail about every existing business.
+        await Register("antigo@example.com", "Conta Antiga");
+        await Update("Conta Antiga", b => b.CreatedAt = DateTime.UtcNow.AddDays(-3));
+        await Lifecycle.AdminSignupNotices(DateTime.UtcNow, default);
+        Assert.Single(mail.Sent);
+    }
+
+    [Fact]
     public async Task TrialEmailsGoOutOnceAtEachMoment()
     {
         await Register("teste@example.com", "Em Teste");

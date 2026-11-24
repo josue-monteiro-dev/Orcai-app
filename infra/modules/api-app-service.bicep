@@ -28,6 +28,9 @@ param asaasEnvironment string
 param asaasKeyVaultName string
 param asaasApiKeySecretName string
 param asaasWebhookTokenSecretName string
+param emailEndpoint string
+param emailFrom string
+param emailReplyTo string
 
 resource appService 'Microsoft.Web/sites@2024-04-01' = {
   name: appServiceName
@@ -134,6 +137,18 @@ resource appService 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'Asaas__WebhookToken'
           value: '@Microsoft.KeyVault(VaultName=${asaasKeyVaultName};SecretName=${asaasWebhookTokenSecretName})'
+        }
+        {
+          name: 'Email__AcsEndpoint'
+          value: emailEndpoint
+        }
+        {
+          name: 'Email__From'
+          value: emailFrom
+        }
+        {
+          name: 'Email__ReplyTo'
+          value: emailReplyTo
         }
         {
           name: 'PGHOST'

@@ -41,6 +41,7 @@ services:
       Email__From: ${EMAIL_FROM:-}
       Email__UserName: ${EMAIL_USERNAME:-}
       Email__Password: ${EMAIL_PASSWORD:-}
+      Email__ReplyTo: ${EMAIL_REPLYTO:-}
       Redis__ConnectionString: redis:6379
       Proxy__SharedSecret: ${API_PROXY_SECRET:?Run scripts/setup.ps1 first}
       OpenAI__ApiKey: ${OPENAI_API_KEY:-}

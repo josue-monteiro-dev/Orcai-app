@@ -66,7 +66,8 @@ builder.Services.AddHttpClient<IAiClient, OpenAiClient>(c => c.Timeout = TimeSpa
 builder.Services.AddHttpClient<IWhatsAppClient, MetaWhatsAppClient>(c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddHttpClient<IAsaasClient, AsaasClient>(c => c.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddSingleton<ITokenProtector, AesTokenProtector>();
-if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Email:Host"])) builder.Services.AddSingleton<IEmailSender, LogEmailSender>();
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Email:AcsEndpoint"])) builder.Services.AddSingleton<IEmailSender, AcsEmailSender>();
+else if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration["Email:Host"])) builder.Services.AddSingleton<IEmailSender, LogEmailSender>();
 else builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<IIntegrationSettings, IntegrationSettings>();
 builder.Services.AddHostedService<AgentWorker>();

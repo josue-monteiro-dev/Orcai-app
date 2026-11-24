@@ -38,6 +38,8 @@ param keyVaultName string = 'kv-orcai-dev-c691'
 param asaasApiKeySecretName string = 'asaas-api-key'
 @description('Access token of the Orçaí webhook in the Asaas panel.')
 param asaasWebhookTokenSecretName string = 'asaas-webhook-token'
+@description('Where replies to the platform e-mails go: the Azure managed sender does not receive mail.')
+param emailReplyTo string = 'useapporcai@outlook.com'
 var tags = {
   'app-onboard-skill': 'true'
   'app-onboard-session-id': sessionId
@@ -97,6 +99,16 @@ module database './modules/postgresql.bicep' = {
   }
 }
 
+module communication './modules/communication.bicep' = {
+  name: 'communication'
+  scope: rg
+  params: {
+    tags: tags
+    emailServiceName: 'acs-email-orcai-dev-c691'
+    communicationServiceName: 'acs-orcai-dev-c691'
+  }
+}
+
 module redis './modules/redis.bicep' = {
   name: 'redis'
   scope: rg
@@ -150,6 +162,9 @@ module api './modules/api-app-service.bicep' = {
     asaasKeyVaultName: keyVaultName
     asaasApiKeySecretName: asaasApiKeySecretName
     asaasWebhookTokenSecretName: asaasWebhookTokenSecretName
+    emailEndpoint: communication.outputs.endpoint
+    emailFrom: communication.outputs.senderAddress
+    emailReplyTo: emailReplyTo
   }
 }
 
@@ -161,6 +176,7 @@ module roleAssignments './modules/role-assignments.bicep' = {
     apiPrincipalId: api.outputs.principalId
     frontendPrincipalId: frontend.outputs.principalId
     redisName: 'redis-orcai-dev-c691'
+    communicationServiceName: 'acs-orcai-dev-c691'
   }
 }
 

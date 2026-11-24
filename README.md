@@ -131,6 +131,13 @@ Nenhum valor secreto passa pelo deploy: a API lê os dois segredos com a identid
 
 No painel do Asaas, em Integrações > Webhooks, crie um webhook apontando para `https://<api-do-orcai>/api/webhooks/asaas`, com o valor do segredo `asaas-webhook-token` como token de autenticação e os eventos de cobrança (`PAYMENT_*`), checkout (`CHECKOUT_*`) e assinatura (`SUBSCRIPTION_*`).
 
+## E-mail
+
+No Azure, a API envia pelo Azure Communication Services (`acs-orcai-dev-c691`, módulo `infra/modules/communication.bicep`), entrando com a identidade gerenciada: não há senha nem chave guardada. O remetente é o domínio gerenciado pelo Azure (`DoNotReply@<id>.azurecomm.net`) e as respostas vão para `Email:ReplyTo` (`useapporcai@outlook.com`). Para remetente com domínio próprio, vincule um domínio personalizado ao serviço de e-mail e troque `Email:From`.
+
+- `Email:AcsEndpoint`: quando preenchido, usa o ACS. Sem ele, usa SMTP (`Email:Host`, `Port`, `From`, `UserName`, `Password`, `EnableSsl`) e, em desenvolvimento sem `Email:Host`, só escreve o e-mail no log.
+- Contas pessoais do Outlook.com recusam login SMTP com senha (`535 5.7.139 SmtpClientAuthentication is disabled`), por isso não servem como SMTP.
+
 ## Cobrança no link do orçamento (Asaas, subcontas)
 
 O cliente final paga um orçamento aprovado no Pix ou no cartão pelo próprio link. Funciona assim:

@@ -16,6 +16,7 @@ public sealed class Lifecycle(IServiceScopeFactory scopes, IEmailSender email, I
 
     public async Task Run(CancellationToken ct)
     {
+        await Step("admin sign-up notices", () => AdminSignupNotices(DateTime.UtcNow, ct));
         await Step("trial e-mails", () => TrialEmails(DateTime.UtcNow, ct));
         await Step("platform CRM stages", () => PlatformStages(DateTime.UtcNow, ct));
         await Step("referral rewards", () => ReferralRewards(DateTime.UtcNow, ct));
@@ -28,6 +29,31 @@ public sealed class Lifecycle(IServiceScopeFactory scopes, IEmailSender email, I
         {
             logger.LogError(exception, "Lifecycle step {Step} failed.", name);
         }
+    }
+
+    /// <summary>
+    /// Tells the platform admin about each business created in the last 2 days, once. The window keeps a first run from
+    /// mailing about every account that already existed.
+    /// </summary>
+    public async Task AdminSignupNotices(DateTime now, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<OrcaiDbContext>();
+        var adminEmail = platformClients.AdminEmail.Trim();
+        var adminLower = adminEmail.ToLowerInvariant();
+        var since = now.AddDays(-2);
+        var signups = await (
+            from b in db.Businesses.IgnoreQueryFilters().AsNoTracking()
+            join u in db.Users.AsNoTracking() on b.OwnerId equals u.Id
+            where b.CreatedAt > since && b.CreatedAt <= now && u.Email != adminLower
+                && !db.BusinessEmails.Any(e => e.BusinessId == b.Id && e.Kind == LifecycleEmails.AdminSignup)
+            orderby b.CreatedAt
+            select new { b.Id, b.Name, b.Phone, b.Segment, b.CreatedAt, Referred = b.ReferredByBusinessId != null, u.Email, OwnerName = u.Name })
+            .ToListAsync(ct);
+
+        foreach (var s in signups)
+            await Send(db, s.Id, LifecycleEmails.AdminSignup, adminEmail, $"Novo cliente no Orçaí: {s.Name}",
+                $"Um novo cliente se cadastrou no Orçaí.\n\nEmpresa: {s.Name}\nResponsável: {s.OwnerName}\nE-mail: {s.Email}\nTelefone: {s.Phone ?? "-"}\nRamo: {s.Segment ?? "-"}\nIndicação: {(s.Referred ? "sim" : "não")}\nCadastro: {s.CreatedAt.ToLocalBrazil():dd/MM/yyyy HH:mm}\n\nPainel admin:\n{AppUrl}/app/admin\n", ct);
     }
 
     /// <summary>Day 1 nudge to the first quote, a warning 2 days before the trial ends, and a note when it ends.</summary>
